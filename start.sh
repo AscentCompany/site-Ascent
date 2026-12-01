@@ -1,4 +1,19 @@
 #!/bin/bash
+
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "ERRO: Este script precisa ser executado com bash (ex: bash ./start.sh)." >&2
+  exit 1
+fi
+
+# Auto-corrige CRLF caso o arquivo tenha sido transferido de Windows.
+if command -v sed &>/dev/null && sed -n '1p' "$0" | grep -q $'\r'; then
+  echo ">> Detectado CRLF no script. Convertendo para LF e reiniciando..." >&2
+  if sed -i 's/\r$//' "$0"; then
+    exec bash "$0" "$@"
+  fi
+  echo ">> AVISO: Não foi possível converter CRLF automaticamente. Use: sed -i 's/\r$//' start.sh" >&2
+fi
+
 set -e
 
 # =============================================================
@@ -33,6 +48,11 @@ COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
 PROJECT_NAME="ascent"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 
+if [ ! -f "$COMPOSE_FILE" ]; then
+  echo "ERRO: docker-compose.yml não encontrado em $SCRIPT_DIR. Execute o script a partir da raiz do repositório." >&2
+  exit 1
+fi
+
 run_root() {
   if [ "$(id -u)" -eq 0 ]; then
     "$@"
@@ -49,10 +69,10 @@ instalar_pacote() {
   local pacote="$1"
   if command -v apt-get &>/dev/null; then
     if [ "$APT_UPDATED" = false ]; then
-      run_root apt-get update -y
+      run_root apt-get update
       APT_UPDATED=true
     fi
-    run_root DEBIAN_FRONTEND=noninteractive apt-get install -y "$pacote"
+    run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$pacote"
   elif command -v dnf &>/dev/null; then
     run_root dnf install -y "$pacote"
   elif command -v yum &>/dev/null; then
@@ -62,7 +82,7 @@ instalar_pacote() {
   elif command -v pacman &>/dev/null; then
     run_root pacman -Sy --noconfirm "$pacote"
   else
-    echo "ERRO: Gerenciador de pacotes não suportado para instalar '$pacote'."
+    echo "ERRO: Gerenciador de pacotes não suportado para instalar '$pacote'. Instale manualmente e rode novamente."
     exit 1
   fi
 }
@@ -70,13 +90,17 @@ instalar_pacote() {
 echo "=== 1. Validando dependências do sistema, Docker e Docker Compose ==="
 
 # 1.1 Dependências base (curl, ca-certificates, git, flock, ss/lsof, cron)
-if ! command -v curl &>/dev/null; then
+if command -v apt-get &>/dev/null; then
+  if ! command -v curl &>/dev/null || [ ! -d /etc/ssl/certs ]; then
+    echo ">> Instalando dependências base (curl/ca-certificates)..."
+    instalar_pacote ca-certificates
+    if ! command -v curl &>/dev/null; then
+      instalar_pacote curl
+    fi
+  fi
+elif ! command -v curl &>/dev/null; then
   echo ">> curl não encontrado. Instalando..."
   instalar_pacote curl
-fi
-
-if command -v apt-get &>/dev/null && [ ! -d /etc/ssl/certs ]; then
-  instalar_pacote ca-certificates
 fi
 
 if ! command -v git &>/dev/null; then
@@ -178,23 +202,31 @@ if [ "$(id -u)" -ne 0 ] && [ -n "${USER:-}" ]; then
 fi
 
 # Usa sudo transparentemente nesta sessão se o usuário ainda não tiver permissão no socket
-DOCKER_BIN=(docker)
-if ! docker info &>/dev/null; then
-  DOCKER_BIN=(sudo docker)
+USE_SUDO_DOCKER=false
+if ! command docker info &>/dev/null; then
+  USE_SUDO_DOCKER=true
 fi
 
 docker() {
-  "${DOCKER_BIN[@]}" "$@"
+  if [ "$USE_SUDO_DOCKER" = true ]; then
+    sudo docker "$@"
+  else
+    command docker "$@"
+  fi
 }
 
 # 1.3 Docker Compose
 if docker compose version &>/dev/null; then
-  COMPOSE=("${DOCKER_BIN[@]}" compose)
+  if [ "$USE_SUDO_DOCKER" = true ]; then
+    COMPOSE=(sudo docker compose)
+  else
+    COMPOSE=(command docker compose)
+  fi
 elif command -v docker-compose &>/dev/null; then
-  if [ "${DOCKER_BIN[0]}" = "sudo" ]; then
+  if [ "$USE_SUDO_DOCKER" = true ]; then
     COMPOSE=(sudo docker-compose)
   else
-    COMPOSE=(docker-compose)
+    COMPOSE=(command docker-compose)
   fi
 else
   echo ">> docker compose não encontrado. Instalando plugin..."
@@ -206,7 +238,11 @@ else
   run_root chmod +x "$PLUGIN_DIR/docker-compose"
 
   if docker compose version &>/dev/null; then
-    COMPOSE=("${DOCKER_BIN[@]}" compose)
+    if [ "$USE_SUDO_DOCKER" = true ]; then
+      COMPOSE=(sudo docker compose)
+    else
+      COMPOSE=(command docker compose)
+    fi
     echo ">> Plugin docker compose instalado com sucesso!"
   else
     echo "ERRO: Não foi possível instalar docker compose. Abortando."
@@ -222,6 +258,7 @@ echo ">> Todas as dependências base, Docker e Docker Compose estão prontas."
 
 echo "=== 2. Atualizando repositório ==="
 if [ -d "$SCRIPT_DIR/.git" ]; then
+  git config --global --add safe.directory "$SCRIPT_DIR" 2>/dev/null || true
   git pull origin develop 2>/dev/null || git pull 2>/dev/null || true
 else
   echo ">> Diretório .git não encontrado. Pulando git pull."
@@ -316,7 +353,11 @@ echo "=== 6. Validando portas e resolvendo conflitos (porta 80 e 8080) ==="
 porta_em_uso() {
   local porta="$1"
   if command -v ss &>/dev/null; then
-    ss -tlnH "sport = :${porta}" 2>/dev/null | grep -q .
+    if ss -Hln 2>/dev/null | grep -q .; then
+      ss -Hln "sport = :${porta}" 2>/dev/null | grep -q .
+    else
+      ss -lnt 2>/dev/null | awk -v p=":${porta}" '$4 ~ p"$" {found=1} END {exit !found}'
+    fi
   elif command -v lsof &>/dev/null; then
     lsof -iTCP:"${porta}" -sTCP:LISTEN -P -n &>/dev/null
   else
