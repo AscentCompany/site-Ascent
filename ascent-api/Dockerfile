@@ -14,7 +14,7 @@ RUN npm install
 COPY . .
 
 # Documentação Base para saber em qual porta está rodando
-EXPOSE 3333
+EXPOSE 80
 
 # Roda a api assim que termina os processos
 CMD ["npm", "start"]
@@ -22,4 +22,4 @@ CMD ["npm", "start"]
 # Copiar imagem:
 #   docker pull lucasveneroso/ascent:ascent-api
 # Como rodar:
-#   docker run -d -p 3333:3333 --name ascent-api --network ascent ascent-api:latest
+#   docker run -d -p 80:80 --name ascent-api --network ascent ascent-api:latest
