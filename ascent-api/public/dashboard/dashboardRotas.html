@@ -70,42 +70,69 @@
 
     <section class="kpis">
       <article class="card kpi-card">
-        <h2>Rota com maior incidência</h2>
-        <div class="kpi-card-main">
-          <div class="big">GRU - GIG</div>
+        <h2 id="kpi-titulo-rota-maior-incidencia">Rota com maior incidência</h2>
+        <div class="kpi-comparacao">
+          <div class="kpi-coluna">
+            <span class="kpi-coluna-titulo">Sua companhia</span>
+            <span class="kpi-coluna-nome" id="kpi-rota-nome-companhia">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-rota-taxa-companhia">--%</strong>
+          </div>
+          <div class="kpi-coluna kpi-coluna-direita">
+            <span class="kpi-coluna-titulo">Mercado</span>
+            <span class="kpi-coluna-nome" id="kpi-rota-nome-mercado">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-rota-taxa-mercado">--%</strong>
+          </div>
         </div>
-        <div class="sub">
-          <strong class="positive">▲ 75%</strong> da procura geral · <strong class="positive">▲ 4,8%</strong> vs. ano ant.
-        </div>
-      </article>
-
-      <article class="card kpi-card">
-        <h2>Aeroporto com mais baixa procura</h2>
-        <div class="kpi-card-main">
-          <div class="big">VIX <span class="unit">(Vitória)</span></div>
-        </div>
-        <div class="sub">
-          <strong class="negative">▼ Queda de 15%</strong> na procura vs. ano ant. (30 / 85)
-        </div>
-      </article>
-
-      <article class="card kpi-card">
-        <h2>Hub com maior circulação</h2>
-        <div class="kpi-card-main">
-          <div class="big">GRU <span class="unit">(Guarulhos)</span></div>
-        </div>
-        <div class="sub">
-          <strong class="positive">▲ 77%</strong> dos voos passaram por esse aeroporto (77 / 100)
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-rota-maior-incidencia">
+          Carregando dados...
         </div>
       </article>
 
       <article class="card kpi-card">
-        <h2>Mês com maior procura de voos</h2>
-        <div class="kpi-card-main">
-          <div class="big">Junho</div>
+        <h2 id="kpi-titulo-aeroporto-menor-procura">Aeroporto com maior baixa na procura</h2>
+        <div class="kpi-comparacao">
+          <div class="kpi-coluna">
+            <span class="kpi-coluna-titulo">Sua companhia</span>
+            <span class="kpi-coluna-nome" id="kpi-menor-nome-companhia">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-menor-valor-companhia">--</strong>
+          </div>
+          <div class="kpi-coluna kpi-coluna-direita">
+            <span class="kpi-coluna-titulo">Mercado</span>
+            <span class="kpi-coluna-nome" id="kpi-menor-nome-mercado">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-menor-valor-mercado">--</strong>
+          </div>
         </div>
-        <div class="sub">
-          <strong class="positive">▲ 14%</strong> da procura geral · <strong class="positive">▲ 3,4%</strong> vs. ano ant.
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-aeroporto-menor-procura">
+          Carregando dados...
+        </div>
+      </article>
+
+      <article class="card kpi-card">
+        <h2 id="kpi-titulo-hub-maior-circulacao">Hub com maior circulação</h2>
+        <div class="kpi-comparacao">
+          <div class="kpi-coluna">
+            <span class="kpi-coluna-titulo">Sua companhia</span>
+            <span class="kpi-coluna-nome" id="kpi-hub-nome-companhia">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-hub-taxa-companhia">--%</strong>
+          </div>
+          <div class="kpi-coluna kpi-coluna-direita">
+            <span class="kpi-coluna-titulo">Mercado</span>
+            <span class="kpi-coluna-nome" id="kpi-hub-nome-mercado">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-hub-taxa-mercado">--%</strong>
+          </div>
+        </div>
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-hub-maior-circulacao">
+          Carregando dados...
+        </div>
+      </article>
+
+      <article class="card kpi-card">
+        <h2 id="kpi-titulo-mes-maior-procura">Mês com maior procura de voos</h2>
+        <div class="kpi-card-main">
+          <div class="big" id="kpi-mes-maior-procura">--</div>
+        </div>
+        <div class="sub" id="kpi-sub-mes-maior-procura">
+          Carregando dados...
         </div>
       </article>
     </section>
@@ -166,33 +193,37 @@
     <main class="main">
 
       <section class="card card-evolucao">
-        <h2 class="chart-title">DEMANDA POR TIPO DE VOOS</h2>
+        <h2 class="chart-title">DEMANDA POR TIPO DE VOOS (<span id="ano-grafico-linhas"></span>)</h2>
 
         <div class="chart-placeholder" style="position: relative; height: 210px;">
           <canvas id="grafico-linhas"></canvas>
         </div>
+        <p class="chart-status" id="status-grafico-linhas" role="status">Carregando dados...</p>
       </section>
 
       <section class="card card-mensal">
-        <h2 class="chart-title">DEMANDA POR TIPO DE VOOS POR HORÁRIO</h2>
+        <h2 class="chart-title">DEMANDA POR TIPO DE VOOS POR HORÁRIO (<span id="ano-grafico-horario"></span>)</h2>
 
         <div class="grafico-container" style="position: relative; height: 210px;">
           <canvas id="grafico-horario"></canvas>
         </div>
+        <p class="chart-status" id="status-grafico-horario" role="status">Carregando dados...</p>
       </section>
 
       <section class="card card-faixa">
-        <h2 class="chart-title">DEMANDA POR ROTA</h2>
+        <h2 class="chart-title">DEMANDA POR ROTA (<span id="ano-grafico-barras"></span>)</h2>
 
         <div class="grafico-div">
           <canvas id="grafico-barras"></canvas>
         </div>
+        <p class="chart-status" id="status-grafico-barras" role="status">Carregando dados...</p>
       </section>
       
     </main>
   </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/js/graficosRotas.js"></script>
 <script>
 
   document.getElementById('nome-usuario').textContent = sessionStorage.NOME_USUARIO || 'Usuário';
@@ -203,224 +234,363 @@
   btnMenu.addEventListener('click', () => document.body.classList.toggle('menu-fechado'));
   overlay.addEventListener('click', () => document.body.classList.add('menu-fechado'));
 
+  function preencherVariacao(elementoDestino, diferenca, textoComparacao, adicionarSeparador) {
+    if (adicionarSeparador) {
+      elementoDestino.append(' · ');
+    }
 
-  /*GRAFICOS*/
-  Chart.defaults.font.family = '"Nunito Sans", "Segoe UI", Arial, sans-serif';
-  Chart.defaults.color = '#2b2b2b';
+    if (diferenca === null || diferenca === undefined || isNaN(Number(diferenca))) {
+      elementoDestino.append(`-- ${textoComparacao}`);
+      return;
+    }
 
-  const meses = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+    let valor = Number(diferenca);
+    let seta = valor >= 0 ? '▲' : '▼';
+    let classe = valor >= 0 ? 'positive' : 'negative';
+    let valorFormatado = Math.abs(valor).toFixed(1).replace('.', ',');
 
-  /* 1) Demanda por tipo de voos (linhas) */
-  new Chart(document.getElementById('grafico-linhas'), {
-    type: 'line',
-    data: {
-      labels: meses,
-      datasets: [
-        {
-          label: 'Comerciais',
-          data: [3800, 4000, 4100, 4300, 4600, 4700, 4600, 4400, 4700, 4900, 5100, 5400],
-          borderColor: '#9ea4ac',
-          backgroundColor: '#9ea4ac',
-          tension: 0,
-          pointRadius: 4.5,
-          pointHoverRadius: 6,
-          pointBackgroundColor: '#9ea4ac',
-          pointBorderColor: '#9ea4ac',
-          borderWidth: 2.5
-        },
-        {
-          label: 'Turísticos',
-          data: [2000, 2300, 2400, 2700, 3200, 4700, 5700, 4200, 3400, 3200, 3500, 4000],
-          borderColor: '#ff6a00',
-          backgroundColor: '#ff6a00',
-          tension: 0,
-          pointRadius: 4.5,
-          pointHoverRadius: 6,
-          pointBackgroundColor: '#ff6a00',
-          pointBorderColor: '#ff6a00',
-          borderWidth: 2.5
+    let tagStrong = document.createElement('strong');
+    tagStrong.className = classe;
+    tagStrong.textContent = `${seta} ${valorFormatado}%`;
+
+    elementoDestino.append(tagStrong, ` ${textoComparacao}`);
+  }
+
+  function formatarPercentualKpi(valor) {
+    if (valor === null || valor === undefined || isNaN(Number(valor))) {
+      return '--';
+    }
+    return Number(valor).toLocaleString('pt-BR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1
+    }) + '%';
+  }
+
+  function preencherPassageirosKpi(elementoValor, totalPassageiros, classeCor) {
+    elementoValor.textContent = '';
+    elementoValor.className = classeCor ? `kpi-coluna-taxa ${classeCor}` : 'kpi-coluna-taxa';
+
+    if (totalPassageiros === null || totalPassageiros === undefined || isNaN(Number(totalPassageiros))) {
+      elementoValor.textContent = '--';
+      return;
+    }
+
+    elementoValor.append(Number(totalPassageiros).toLocaleString('pt-BR') + ' ');
+    let tagSmall = document.createElement('small');
+    tagSmall.textContent = 'pass.';
+    elementoValor.appendChild(tagSmall);
+  }
+
+  function preencherRodapeComparativo(elementoDestino, numeroCompanhia, numeroMercado) {
+    if (!elementoDestino) return;
+    elementoDestino.textContent = '';
+
+    let colComp = document.createElement('span');
+    colComp.className = 'kpi-rodape-coluna';
+    colComp.textContent = numeroCompanhia || '--';
+
+    let colMerc = document.createElement('span');
+    colMerc.className = 'kpi-rodape-coluna kpi-rodape-coluna-direita';
+    colMerc.textContent = numeroMercado || '--';
+
+    elementoDestino.append(colComp, colMerc);
+  }
+
+  function formatarFracaoNumeros(numerador, denominador) {
+    if (numerador === null || numerador === undefined || !denominador) {
+      return '--';
+    }
+    return `${Number(numerador).toLocaleString('pt-BR')} / ${Number(denominador).toLocaleString('pt-BR')}`;
+  }
+
+  function carregarKpiRotaMaiorIncidencia() {
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
+    let elementoTitulo = document.getElementById('kpi-titulo-rota-maior-incidencia');
+    let elNomeComp = document.getElementById('kpi-rota-nome-companhia');
+    let elTaxaComp = document.getElementById('kpi-rota-taxa-companhia');
+    let elNomeMerc = document.getElementById('kpi-rota-nome-mercado');
+    let elTaxaMerc = document.getElementById('kpi-rota-taxa-mercado');
+    let elSub = document.getElementById('kpi-sub-rota-maior-incidencia');
+
+    fetch(`/api/kpis/rotas/maior-incidencia/${companhiaId}`)
+      .then(function (resposta) {
+        if (!resposta.ok) {
+          throw new Error('Erro HTTP: ' + resposta.status);
         }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: {
-          position: 'top',
-          align: 'end',
-          labels: {
-            boxWidth: 8,
-            boxHeight: 8,
-            usePointStyle: true,
-            pointStyle: 'circle',
-            font: { size: 10 },
-            color: '#555'
-          }
-        },
-        tooltip: {
-          callbacks: {
-            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString('pt-BR')} passageiros`
-          }
+        return resposta.json();
+      })
+      .then(function (json) {
+        if (!json.sucesso || !json.dados) {
+          throw new Error('Resposta inválida da API');
         }
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          border: { display: false },
-          ticks: { font: { size: 10 }, color: '#777' }
-        },
-        y: {
-          beginAtZero: true,
-          min: 0,
-          max: 7000,
-          grid: { color: '#ececec' },
-          border: { display: false },
-          ticks: {
-            stepSize: 2000,
-            font: { size: 10 },
-            color: '#777',
-            callback: valor => valor.toLocaleString('pt-BR')
-          },
-          title: {
-            display: true,
-            text: 'Passageiros Transportados',
-            font: { size: 10, weight: '600' },
-            color: '#555'
-          }
+
+        let dados = json.dados;
+        if (elementoTitulo && dados.anoReferencia) {
+          elementoTitulo.textContent = `Rota com maior incidência (${dados.anoReferencia})`;
         }
+
+        let comp = dados.suaCompanhia || {};
+        let merc = dados.mercado || {};
+
+        let numComp = comp.rota ? formatarFracaoNumeros(comp.quantidadeVoos, comp.totalVoos) : '--';
+        let numMerc = merc.rota ? formatarFracaoNumeros(merc.quantidadeVoos, merc.totalVoos) : '--';
+
+        elNomeComp.textContent = comp.rota || 'Sem dados';
+        elNomeComp.title = comp.nomeCompletoRota || '';
+
+        elNomeMerc.textContent = merc.rota || 'Sem dados';
+        elNomeMerc.title = merc.nomeCompletoRota || '';
+
+        elTaxaComp.textContent = formatarPercentualKpi(comp.percentual);
+        elTaxaComp.className = 'kpi-coluna-taxa';
+
+        elTaxaMerc.textContent = formatarPercentualKpi(merc.percentual);
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elSub, numComp, numMerc);
+      })
+      .catch(function (erro) {
+        console.error('Erro ao carregar KPI de rota com maior incidência:', erro);
+        elNomeComp.textContent = '--';
+        elNomeComp.title = '';
+        elTaxaComp.textContent = '--';
+        elTaxaComp.className = 'kpi-coluna-taxa';
+
+        elNomeMerc.textContent = '--';
+        elNomeMerc.title = '';
+        elTaxaMerc.textContent = '--';
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elSub, '--', '--');
+      });
+  }
+
+  function carregarKpiAeroportoMenorProcura() {
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
+    let elementoTitulo = document.getElementById('kpi-titulo-aeroporto-menor-procura');
+    let elNomeComp = document.getElementById('kpi-menor-nome-companhia');
+    let elValorComp = document.getElementById('kpi-menor-valor-companhia');
+    let elNomeMerc = document.getElementById('kpi-menor-nome-mercado');
+    let elValorMerc = document.getElementById('kpi-menor-valor-mercado');
+    let elSub = document.getElementById('kpi-sub-aeroporto-menor-procura');
+
+    fetch(`/api/kpis/rotas/aeroporto-menor-procura/${companhiaId}`)
+      .then(function (resposta) {
+        if (!resposta.ok) {
+          throw new Error('Erro HTTP: ' + resposta.status);
+        }
+        return resposta.json();
+      })
+      .then(function (json) {
+        if (!json.sucesso || !json.dados) {
+          throw new Error('Resposta inválida da API');
+        }
+
+        let dados = json.dados;
+        if (elementoTitulo && dados.anoReferencia) {
+          elementoTitulo.textContent = `Aeroporto com maior baixa na procura (${dados.anoReferencia})`;
+        }
+
+        let comp = dados.suaCompanhia || {};
+        let merc = dados.mercado || {};
+
+        let numComp = comp.icao || comp.nomeAeroporto ? formatarFracaoNumeros(comp.totalPassageiros, comp.totalAssentos) : '--';
+        let numMerc = merc.icao || merc.nomeAeroporto ? formatarFracaoNumeros(merc.totalPassageiros, merc.totalAssentos) : '--';
+
+        elNomeComp.textContent = comp.icao || comp.nomeAeroporto || 'Sem dados';
+        elNomeComp.title = comp.nomeAeroporto || '';
+
+        elNomeMerc.textContent = merc.icao || merc.nomeAeroporto || 'Sem dados';
+        elNomeMerc.title = merc.nomeAeroporto || '';
+
+        let temComp = comp.totalPassageiros !== null && comp.totalPassageiros !== undefined;
+        let temMerc = merc.totalPassageiros !== null && merc.totalPassageiros !== undefined;
+        let classeComp = temComp && temMerc
+          ? (Number(comp.totalPassageiros) <= Number(merc.totalPassageiros) ? 'negative' : 'positive')
+          : '';
+
+        preencherPassageirosKpi(elValorComp, comp.totalPassageiros, classeComp);
+        preencherPassageirosKpi(elValorMerc, merc.totalPassageiros, '');
+        preencherRodapeComparativo(elSub, numComp, numMerc);
+      })
+      .catch(function (erro) {
+        console.error('Erro ao carregar KPI de aeroporto com maior baixa na procura:', erro);
+        elNomeComp.textContent = '--';
+        elNomeComp.title = '';
+        elValorComp.textContent = '--';
+        elValorComp.className = 'kpi-coluna-taxa';
+
+        elNomeMerc.textContent = '--';
+        elNomeMerc.title = '';
+        elValorMerc.textContent = '--';
+        elValorMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elSub, '--', '--');
+      });
+  }
+
+  function carregarKpiHubMaiorCirculacao() {
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
+    let elementoTitulo = document.getElementById('kpi-titulo-hub-maior-circulacao');
+    let elNomeComp = document.getElementById('kpi-hub-nome-companhia');
+    let elTaxaComp = document.getElementById('kpi-hub-taxa-companhia');
+    let elNomeMerc = document.getElementById('kpi-hub-nome-mercado');
+    let elTaxaMerc = document.getElementById('kpi-hub-taxa-mercado');
+    let elSub = document.getElementById('kpi-sub-hub-maior-circulacao');
+
+    fetch(`/api/kpis/rotas/hub-maior-circulacao/${companhiaId}`)
+      .then(function (resposta) {
+        if (!resposta.ok) {
+          throw new Error('Erro HTTP: ' + resposta.status);
+        }
+        return resposta.json();
+      })
+      .then(function (json) {
+        if (!json.sucesso || !json.dados) {
+          throw new Error('Resposta inválida da API');
+        }
+
+        let dados = json.dados;
+        if (elementoTitulo && dados.anoReferencia) {
+          elementoTitulo.textContent = `Hub com maior circulação (${dados.anoReferencia})`;
+        }
+
+        let comp = dados.suaCompanhia || {};
+        let merc = dados.mercado || {};
+
+        let numComp = comp.icao || comp.nomeAeroporto ? formatarFracaoNumeros(comp.voosNoAeroporto, comp.totalVoos) : '--';
+        let numMerc = merc.icao || merc.nomeAeroporto ? formatarFracaoNumeros(merc.voosNoAeroporto, merc.totalVoos) : '--';
+
+        elNomeComp.textContent = comp.icao || comp.nomeAeroporto || 'Sem dados';
+        elNomeComp.title = comp.nomeAeroporto || '';
+
+        elNomeMerc.textContent = merc.icao || merc.nomeAeroporto || 'Sem dados';
+        elNomeMerc.title = merc.nomeAeroporto || '';
+
+        let temComp = comp.percentual !== null && comp.percentual !== undefined;
+        let temMerc = merc.percentual !== null && merc.percentual !== undefined;
+        let classeComp = temComp && temMerc
+          ? (Number(comp.percentual) >= Number(merc.percentual) ? 'positive' : 'negative')
+          : '';
+
+        elTaxaComp.textContent = formatarPercentualKpi(comp.percentual);
+        elTaxaComp.className = classeComp ? `kpi-coluna-taxa ${classeComp}` : 'kpi-coluna-taxa';
+
+        elTaxaMerc.textContent = formatarPercentualKpi(merc.percentual);
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elSub, numComp, numMerc);
+      })
+      .catch(function (erro) {
+        console.error('Erro ao carregar KPI de hub com maior circulação:', erro);
+        elNomeComp.textContent = '--';
+        elNomeComp.title = '';
+        elTaxaComp.textContent = '--';
+        elTaxaComp.className = 'kpi-coluna-taxa';
+
+        elNomeMerc.textContent = '--';
+        elNomeMerc.title = '';
+        elTaxaMerc.textContent = '--';
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elSub, '--', '--');
+      });
+  }
+
+  function carregarKpiMesMaiorProcura() {
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
+    let elementoTitulo = document.getElementById('kpi-titulo-mes-maior-procura');
+    let elementoMes = document.getElementById('kpi-mes-maior-procura');
+    let elementoSub = document.getElementById('kpi-sub-mes-maior-procura');
+
+    fetch(`/api/kpis/rotas/mes-maior-procura/${companhiaId}`)
+      .then(function (resposta) {
+        if (!resposta.ok) {
+          throw new Error('Erro HTTP: ' + resposta.status);
+        }
+        return resposta.json();
+      })
+      .then(function (json) {
+        if (!json.sucesso || !json.dados) {
+          throw new Error('Resposta inválida da API');
+        }
+
+        let dados = json.dados;
+        if (elementoTitulo && dados.anoReferencia) {
+          elementoTitulo.textContent = `Mês com maior procura de voos (${dados.anoReferencia})`;
+        }
+
+        elementoMes.textContent = dados.mesNome || '--';
+        elementoSub.textContent = '';
+
+        let tagShare = document.createElement('strong');
+        tagShare.className = 'positive';
+        tagShare.textContent = `▲ ${String(dados.shareGeral || 0).replace('.', ',')}%`;
+        elementoSub.append(tagShare, ' da procura geral');
+
+        preencherVariacao(elementoSub, dados.vsAnoAnterior, 'vs. ano ant.', true);
+      })
+      .catch(function (erro) {
+        console.error('Erro ao carregar KPI de mês com maior procura de voos:', erro);
+        elementoMes.textContent = '--';
+        elementoSub.textContent = 'Não foi possível carregar os dados.';
+      });
+  }
+
+  carregarKpiRotaMaiorIncidencia();
+  carregarKpiAeroportoMenorProcura();
+  carregarKpiHubMaiorCirculacao();
+  carregarKpiMesMaiorProcura();
+
+  // No mobile/touch (sem hover), tocar no ICAO exibe um balao flutuante com o nome completo
+  (function configurarTooltipTouchKpis() {
+    let balao = null;
+
+    function fecharBalao() {
+      if (balao) {
+        balao.remove();
+        balao = null;
       }
     }
-  });
 
-  /* 2) Demanda por tipo de voos por horário */
-  const horarios = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'];
-
-  new Chart(document.getElementById('grafico-horario'), {
-    type: 'line',
-    data: {
-      labels: horarios,
-      datasets: [
-        {
-          label: 'Comerciais',
-          data: [1200, 2100, 5100, 6000, 5400, 3000],
-          borderColor: '#9ea4ac',
-          backgroundColor: '#9ea4ac',
-          tension: 0,
-          pointRadius: 4.5,
-          pointHoverRadius: 6,
-          pointBackgroundColor: '#9ea4ac',
-          pointBorderColor: '#9ea4ac',
-          borderWidth: 2.5
-        },
-        {
-          label: 'Turísticos',
-          data: [800, 1300, 2800, 4500, 4100, 2500],
-          borderColor: '#ff6a00',
-          backgroundColor: '#ff6a00',
-          tension: 0,
-          pointRadius: 4.5,
-          pointHoverRadius: 6,
-          pointBackgroundColor: '#ff6a00',
-          pointBorderColor: '#ff6a00',
-          borderWidth: 2.5
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: {
-          position: 'top',
-          align: 'end',
-          labels: {
-            boxWidth: 8,
-            boxHeight: 8,
-            usePointStyle: true,
-            pointStyle: 'circle',
-            font: { size: 10 },
-            color: '#555'
-          }
-        },
-        tooltip: {
-          callbacks: {
-            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString('pt-BR')} passageiros`
-          }
-        }
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          border: { display: false },
-          ticks: { font: { size: 10 }, color: '#777' }
-        },
-        y: {
-          beginAtZero: true,
-          min: 0,
-          max: 7000,
-          grid: { color: '#ececec' },
-          border: { display: false },
-          ticks: {
-            stepSize: 2000,
-            font: { size: 10 },
-            color: '#777',
-            callback: valor => valor.toLocaleString('pt-BR')
-          },
-          title: {
-            display: true,
-            text: 'Quantidade de passageiros',
-            font: { size: 10, weight: '600' },
-            color: '#555'
-          }
-        }
+    document.addEventListener('click', function (evento) {
+      let alvo = evento.target.closest('.kpi-coluna-nome[title]');
+      if (!alvo || !alvo.getAttribute('title')) {
+        fecharBalao();
+        return;
       }
-    }
-  });
 
-  /*3) Demanda por rota (barras horizontais)*/
-  new Chart(document.getElementById('grafico-barras'), {
-    type: 'bar',
-    data: {
-      labels: ['SSA - GRU', 'FOR - GIG', 'GRU - GIG', 'MAO - CGB', 'CGH - REC', 'CWB - GRU', 'BSB - CGH', 'VIX - CGB', 'POA - GRU'],
-      datasets: [{
-        label: 'Demanda',
-        data: [10000, 4500, 12000, 3000, 5000, 2000, 2000, 2000, 7000],
-        backgroundColor: [
-          '#f5df7a', '#e9ec6a', '#78e05b', '#ff8a1f', '#ea4a0c',
-          '#4fd8cf', '#ffb866', '#dca8ee', '#ffa87a'
-        ],
-        borderRadius: 4,
-        categoryPercentage: 0.9,
-        barPercentage: 0.85
-      }]
-    },
-    options: {
-      indexAxis: 'y',
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: { label: ctx => ' ' + ctx.parsed.x.toLocaleString('pt-BR') + ' voos' }
-        }
-      },
-      scales: {
-        x: {
-          beginAtZero: true,
-          grid: { color: '#ececec' },
-          ticks: {
-            stepSize: 2000,
-            font: { size: 10 },
-            callback: v => (v === 0 ? '0' : (v / 1000) + 'mil')
-          }
-        },
-        y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+      if (!window.matchMedia('(hover: none)').matches) {
+        return;
       }
-    }
-  });
+
+      evento.stopPropagation();
+      let texto = alvo.getAttribute('title');
+      if (balao && balao.dataset.origem === alvo.id) {
+        fecharBalao();
+        return;
+      }
+
+      fecharBalao();
+      balao = document.createElement('div');
+      balao.className = 'kpi-touch-tooltip';
+      balao.dataset.origem = alvo.id || '';
+      balao.textContent = texto;
+      document.body.appendChild(balao);
+
+      let ret = alvo.getBoundingClientRect();
+      let top = ret.bottom + 6;
+      if (top + balao.offsetHeight > window.innerHeight - 8) {
+        top = Math.max(8, ret.top - balao.offsetHeight - 6);
+      }
+      let left = Math.min(Math.max(8, ret.left), window.innerWidth - balao.offsetWidth - 8);
+      balao.style.top = top + 'px';
+      balao.style.left = left + 'px';
+    });
+
+    window.addEventListener('scroll', fecharBalao, { passive: true });
+    window.addEventListener('resize', fecharBalao);
+  })();
 </script>
 
 <div id="modal-alerta-container"></div>

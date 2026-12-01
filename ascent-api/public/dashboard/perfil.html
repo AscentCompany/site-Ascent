@@ -63,8 +63,7 @@
             </svg>
           </div>
           <div class="perfil-info-user">
-            <h2 id="nomeUsuarioBanner">Thamyres Batista</h2>
-            <span>GERENTE</span>
+            <h2 id="nomeUsuarioBanner"></h2>
           </div>
         </div>
 
@@ -72,17 +71,16 @@
         <div class="perfil-card-form">
           <h1 class="titulo-alterar">ALTERAR PERFIL</h1>
 
-          <form class="form-grid" onsubmit="event.preventDefault();">
+          <form class="form-grid" id="form-perfil">
             
             <div class="input-group full-width">
               <label for="nomeCompleto">Nome completo</label>
               <input type="text" id="nomeCompleto" placeholder="Nome completo">
             </div>
 
-
             <div class="input-group full-width">
-              <label for="email">Email</label>
-              <input type="email" id="email" placeholder="Email">
+              <label for="email">Email <span class="label-dica">(não passível de alteração)</span></label>
+              <input type="email" id="email" placeholder="Email" readonly tabindex="-1" class="nao-selecionavel">
             </div>
 
             <div class="input-group full-width">
@@ -102,6 +100,7 @@
 
             <div class="btn-container">
               <button type="submit" class="btn-confirmar">Confirmar alteração</button>
+              <p id="msg-perfil" class="perfil-msg"></p>
             </div>
 
           </form>
@@ -113,21 +112,101 @@
 </div>
 
 <script>
-  // ---------- SCRIPT DA SIDEBAR E NOME DO USUÁRIO ----------
+  // ---------- SIDEBAR E NOME DO USUÁRIO ----------
   document.getElementById('nome-usuario').textContent = sessionStorage.NOME_USUARIO || 'Usuário';
-  if (sessionStorage.NOME_USUARIO != null) {
-    document.getElementById('nomeUsuarioBanner').textContent = sessionStorage.NOME_USUARIO;
-  }
 
   const btnMenu = document.getElementById('btn-menu');
   const overlay = document.getElementById('overlay');
   if (window.innerWidth <= 900) document.body.classList.add('menu-fechado');
-  
+
   if (btnMenu && overlay) {
     btnMenu.addEventListener('click', () => document.body.classList.toggle('menu-fechado'));
     overlay.addEventListener('click', () => document.body.classList.add('menu-fechado'));
   }
 
+  // ---------- PERFIL: INTEGRAÇÃO COM A API ----------
+  (function () {
+  const idUsuario = sessionStorage.ID_USUARIO;
+  const msgPerfil = document.getElementById('msg-perfil');
+
+  function mostrarMensagem(texto, sucesso) {
+    msgPerfil.textContent = texto;
+    msgPerfil.className = 'perfil-msg ' + (sucesso ? 'sucesso' : 'erro');
+  }
+
+  // Nome e e-mail vêm direto do banco e não são editáveis
+  function carregarPerfil() {
+    if (!idUsuario) {
+      mostrarMensagem('Sessão não identificada. Por favor, saia e faça login novamente.', false);
+      return;
+    }
+
+    fetch(`/perfil/${idUsuario}`)
+      .then(res => {
+        if (!res.ok) {
+          return res.json().catch(() => ({})).then(dados => {
+            throw new Error(dados.mensagem || 'Não foi possível carregar o perfil.');
+          });
+        }
+        return res.json();
+      })
+      .then(dados => {
+        document.getElementById('nomeCompleto').value = dados.nome || '';
+        document.getElementById('email').value = dados.email || '';
+        document.getElementById('nomeUsuarioBanner').textContent = dados.nome || '';
+      })
+      .catch(erro => mostrarMensagem(erro.message || 'Não foi possível carregar o perfil.', false));
+  }
+
+  // Salvar perfil (nome e opcionalmente a senha)
+  function salvarPerfil(event) {
+    event.preventDefault();
+
+    const nomeCompleto = document.getElementById('nomeCompleto').value.trim();
+    const senhaAtual = document.getElementById('senhaAtual').value;
+    const novaSenha = document.getElementById('novaSenha').value;
+    const confirmaSenha = document.getElementById('confirmaSenha').value;
+
+    if (!nomeCompleto) {
+      return mostrarMensagem('O nome completo não pode ficar em branco.', false);
+    }
+
+    if (senhaAtual || novaSenha || confirmaSenha) {
+      if (!senhaAtual || !novaSenha || !confirmaSenha) {
+        return mostrarMensagem('Para alterar a senha, preencha todos os campos de senha.', false);
+      }
+      if (novaSenha !== confirmaSenha) {
+        return mostrarMensagem('A nova senha e a confirmação não coincidem.', false);
+      }
+    }
+
+    fetch('/perfil/atualizar', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idUsuario, nome: nomeCompleto, senhaAtual, novaSenha, confirmaSenha })
+    })
+      .then(res => res.json().then(dados => ({ ok: res.ok, dados })))
+      .then(({ ok, dados }) => {
+        mostrarMensagem(dados.mensagem, ok);
+        if (ok) {
+          if (dados.nome) {
+            sessionStorage.NOME_USUARIO = dados.nome;
+            var elSidebar = document.getElementById('nome-usuario');
+            if (elSidebar) elSidebar.textContent = dados.nome;
+            var elBanner = document.getElementById('nomeUsuarioBanner');
+            if (elBanner) elBanner.textContent = dados.nome;
+          }
+          document.getElementById('senhaAtual').value = '';
+          document.getElementById('novaSenha').value = '';
+          document.getElementById('confirmaSenha').value = '';
+        }
+      })
+      .catch(() => mostrarMensagem('Erro de comunicação com o servidor.', false));
+  }
+
+  document.getElementById('form-perfil').addEventListener('submit', salvarPerfil);
+  carregarPerfil();
+  })();
 </script>
 
 </body>
