@@ -2,22 +2,28 @@
 set -e
 
 # =============================================================
-# start.sh — Inicializa o sistema Ascent:
-#   1. Detecta/instala docker compose
+# start.sh — Inicializa o sistema Ascent do zero (apenas Linux):
+#   1. Valida SO Linux, dependências base, Docker e Docker Compose (instala se faltar)
 #   2. Atualiza repositório via git pull
 #   3. Configura ambiente (.env)
 #   4. Prepara volume persistente (/dados/mysql)
 #   5. Derruba containers anteriores sem apagar volumes/dados
-#   6. Atualiza imagens Docker via pull
-#   7. Sobe a stack (MySQL + API) via docker compose
-#   8. Aguarda o MySQL ficar pronto
-#   9. Aplica schema e dados base se necessário (idempotente)
-#  10. Gera o script start-logs.sh (ascent-logs NÃO sobe aqui)
-#  11. Configura DuckDNS e crontabs (@reboot + ascent-logs */3)
+#   6. Valida portas (80 e 8080) e resolve conflitos
+#   7. Atualiza imagens Docker via pull
+#   8. Sobe a stack (MySQL + API) via docker compose
+#   9. Aguarda o MySQL ficar pronto
+#  10. Aplica schema e dados base se necessário (idempotente)
+#  11. Gera o script start-logs.sh (ascent-logs NÃO sobe aqui)
+#  12. Configura DuckDNS e crontabs (@reboot + ascent-logs */3)
 #
 # Logs (ascent-logs): inicializado via cron a cada 3 minutos (./start-logs.sh)
 # Importação ANAC (Apache POI): inicialização manual via ./apache-po.sh
 # =============================================================
+
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "ERRO: Este script suporta apenas sistemas operacionais Linux."
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -27,6 +33,62 @@ COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
 PROJECT_NAME="ascent"
 export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
 
+run_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  elif command -v sudo &>/dev/null; then
+    sudo "$@"
+  else
+    echo "ERRO: Execute como root ou instale 'sudo' para executar: $*"
+    exit 1
+  fi
+}
+
+APT_UPDATED=false
+instalar_pacote() {
+  local pacote="$1"
+  if command -v apt-get &>/dev/null; then
+    if [ "$APT_UPDATED" = false ]; then
+      run_root apt-get update -y
+      APT_UPDATED=true
+    fi
+    run_root DEBIAN_FRONTEND=noninteractive apt-get install -y "$pacote"
+  elif command -v dnf &>/dev/null; then
+    run_root dnf install -y "$pacote"
+  elif command -v yum &>/dev/null; then
+    run_root yum install -y "$pacote"
+  elif command -v apk &>/dev/null; then
+    run_root apk add --no-cache "$pacote"
+  elif command -v pacman &>/dev/null; then
+    run_root pacman -Sy --noconfirm "$pacote"
+  else
+    echo "ERRO: Gerenciador de pacotes não suportado para instalar '$pacote'."
+    exit 1
+  fi
+}
+
+echo "=== 1. Validando dependências do sistema, Docker e Docker Compose ==="
+
+# 1.1 Dependências base (curl, ca-certificates, git, flock, ss/lsof, cron)
+if ! command -v curl &>/dev/null; then
+  echo ">> curl não encontrado. Instalando..."
+  instalar_pacote curl
+fi
+
+if command -v apt-get &>/dev/null && [ ! -d /etc/ssl/certs ]; then
+  instalar_pacote ca-certificates
+fi
+
+if ! command -v git &>/dev/null; then
+  echo ">> git não encontrado. Instalando..."
+  instalar_pacote git
+fi
+
+if ! command -v flock &>/dev/null; then
+  echo ">> flock não encontrado. Instalando util-linux..."
+  instalar_pacote util-linux
+fi
+
 LOCK_FILE="$SCRIPT_DIR/.start.lock"
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
@@ -34,21 +96,118 @@ if ! flock -n 9; then
   exit 0
 fi
 
-echo "=== 1. Detectando docker compose ==="
+if ! command -v ss &>/dev/null && ! command -v lsof &>/dev/null; then
+  echo ">> ss/lsof não encontrados. Instalando ferramenta de rede..."
+  if command -v apt-get &>/dev/null; then
+    instalar_pacote iproute2
+  elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then
+    instalar_pacote iproute
+  else
+    instalar_pacote lsof
+  fi
+fi
+
+if ! command -v crontab &>/dev/null; then
+  echo ">> cron/crontab não encontrado. Instalando..."
+  if command -v apt-get &>/dev/null; then
+    instalar_pacote cron
+  elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then
+    instalar_pacote cronie
+  elif command -v apk &>/dev/null; then
+    instalar_pacote dcron
+  elif command -v pacman &>/dev/null; then
+    instalar_pacote cronie
+  fi
+fi
+
+for cron_svc in cron crond; do
+  if command -v systemctl &>/dev/null && systemctl list-unit-files 2>/dev/null | grep -q "^${cron_svc}\.service"; then
+    run_root systemctl enable --now "$cron_svc" >/dev/null 2>&1 || true
+    break
+  elif command -v service &>/dev/null; then
+    run_root service "$cron_svc" start >/dev/null 2>&1 || true
+  fi
+done
+
+# 1.2 Docker Engine
+if ! command -v docker &>/dev/null; then
+  echo ">> Docker não encontrado. Instalando Docker Engine..."
+  OS_ID=""
+  if [ -f /etc/os-release ]; then
+    OS_ID="$(. /etc/os-release && echo "${ID:-}")"
+  fi
+
+  if [ "$OS_ID" = "amzn" ]; then
+    instalar_pacote docker
+  else
+    curl -fsSL https://get.docker.com | run_root sh || {
+      echo ">> Falha no script oficial get.docker.com; tentando pelo gerenciador de pacotes..."
+      if command -v apt-get &>/dev/null; then
+        instalar_pacote docker.io
+      else
+        instalar_pacote docker
+      fi
+    }
+  fi
+fi
+
+# Garante que o daemon do Docker esteja ativo
+if ! run_root docker info &>/dev/null; then
+  echo ">> Iniciando serviço do Docker..."
+  if command -v systemctl &>/dev/null; then
+    run_root systemctl enable --now docker >/dev/null 2>&1 || true
+  fi
+  if ! run_root docker info &>/dev/null && command -v service &>/dev/null; then
+    run_root service docker start >/dev/null 2>&1 || true
+  fi
+  sleep 2
+fi
+
+if ! run_root docker info &>/dev/null; then
+  echo "ERRO: Docker daemon não está respondendo. Verifique a instalação do Docker."
+  exit 1
+fi
+
+# Adiciona usuário atual ao grupo docker (para execuções futuras sem sudo)
+if [ "$(id -u)" -ne 0 ] && [ -n "${USER:-}" ]; then
+  if ! id -nG "$USER" 2>/dev/null | grep -qw docker; then
+    run_root groupadd -f docker 2>/dev/null || true
+    run_root usermod -aG docker "$USER" 2>/dev/null || true
+    echo ">> Usuário '$USER' adicionado ao grupo 'docker'."
+  fi
+fi
+
+# Usa sudo transparentemente nesta sessão se o usuário ainda não tiver permissão no socket
+DOCKER_BIN=(docker)
+if ! docker info &>/dev/null; then
+  DOCKER_BIN=(sudo docker)
+fi
+
+docker() {
+  "${DOCKER_BIN[@]}" "$@"
+}
+
+# 1.3 Docker Compose
 if docker compose version &>/dev/null; then
-  COMPOSE=(docker compose)
+  COMPOSE=("${DOCKER_BIN[@]}" compose)
 elif command -v docker-compose &>/dev/null; then
-  COMPOSE=(docker-compose)
+  if [ "${DOCKER_BIN[0]}" = "sudo" ]; then
+    COMPOSE=(sudo docker-compose)
+  else
+    COMPOSE=(docker-compose)
+  fi
 else
   echo ">> docker compose não encontrado. Instalando plugin..."
-  DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}
-  mkdir -p "$DOCKER_CONFIG/cli-plugins"
-  curl -SL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
-    -o "$DOCKER_CONFIG/cli-plugins/docker-compose"
-  chmod +x "$DOCKER_CONFIG/cli-plugins/docker-compose"
+  ARCH="$(uname -m)"
+  PLUGIN_DIR="/usr/local/lib/docker/cli-plugins"
+  run_root mkdir -p "$PLUGIN_DIR"
+  run_root curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" \
+    -o "$PLUGIN_DIR/docker-compose"
+  run_root chmod +x "$PLUGIN_DIR/docker-compose"
+
   if docker compose version &>/dev/null; then
-    COMPOSE=(docker compose)
-    echo ">> Plugin instalado com sucesso!"
+    COMPOSE=("${DOCKER_BIN[@]}" compose)
+    echo ">> Plugin docker compose instalado com sucesso!"
   else
     echo "ERRO: Não foi possível instalar docker compose. Abortando."
     exit 1
@@ -59,8 +218,14 @@ compose() {
   "${COMPOSE[@]}" --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
 
+echo ">> Todas as dependências base, Docker e Docker Compose estão prontas."
+
 echo "=== 2. Atualizando repositório ==="
-git pull origin develop 2>/dev/null || git pull 2>/dev/null || true
+if [ -d "$SCRIPT_DIR/.git" ]; then
+  git pull origin develop 2>/dev/null || git pull 2>/dev/null || true
+else
+  echo ">> Diretório .git não encontrado. Pulando git pull."
+fi
 
 echo "=== 3. Configurando ambiente (.env) ==="
 if [ ! -f "$ENV_FILE" ]; then
@@ -127,63 +292,14 @@ else
 fi
 
 echo "=== 4. Preparando volume persistente do MySQL (/dados/mysql) ==="
-sudo mkdir -p /dados/mysql 2>/dev/null || mkdir -p /dados/mysql 2>/dev/null || true
-sudo chmod 777 /dados/mysql 2>/dev/null || chmod 777 /dados/mysql 2>/dev/null || true
+run_root mkdir -p /dados/mysql
+run_root chmod 777 /dados/mysql
 echo ">> Diretório /dados/mysql verificado (dados preservados)."
 
 echo "=== 5. Derrubando containers anteriores sem apagar volumes/dados ==="
 RUNNING_CONTAINERS="$(compose ps --services --filter "status=running" 2>/dev/null || compose ps -q 2>/dev/null || true)"
 if [ -n "$RUNNING_CONTAINERS" ] || docker ps --filter "name=ascent" --filter "name=mysql" -q 2>/dev/null | grep -q .; then
   echo ">> Compose/containers detectados de pé. Derrubando serviços sem apagar volumes..."
-  compose down 2>/dev/null || true
-else
-  compose down 2>/dev/null || true
-fi
-
-echo "=== 3. Preparando volume do MySQL (Persistência no EBS em /dados/mysql) ==="
-echo "=== 3. Removendo apenas containers legados (fora do compose) ==="
-for antigo in mysql; do
-  if docker inspect "$antigo" >/dev/null 2>&1; then
-    dono="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$antigo" 2>/dev/null || true)"
-    if [ -z "$dono" ]; then
-      echo ">> Removendo container legado: $antigo"
-      docker rm -f "$antigo" >/dev/null 2>&1 || true
-    fi
-  fi
-done
-
-echo "=== 4. Preparando volume do MySQL ==="
-# Sem este diretório o compose pode falhar ou subir MySQL sem persistência.
-sudo mkdir -p /dados/mysql 2>/dev/null || mkdir -p /dados/mysql 2>/dev/null || true
-# Garante que o diretório do banco no EBS secundário existe
-if [ "$IS_EC2" = true ]; then
-  sudo mkdir -p /dados/mysql
-  sudo chmod 777 /dados/mysql 2>/dev/null || true
-else
-  sudo mkdir -p /dados/mysql 2>/dev/null || mkdir -p /dados/mysql 2>/dev/null || true
-  sudo chmod 777 /dados/mysql 2>/dev/null || chmod 777 /dados/mysql 2>/dev/null || true
-fi
-
-# Remove apenas containers remanescentes para evitar conflito de nome no Docker daemon
-# (Nunca usa -v; dados em /dados/mysql continuam 100% preservados)
-echo "=== 4. Validando se o compose está de pé ==="
-COMPOSE_ATIVO=false
-
-# Valida se há containers do compose rodando ou com status ativo
-RUNNING_CONTAINERS="$(compose ps --services --filter "status=running" 2>/dev/null || compose ps -q 2>/dev/null || true)"
-if [ -n "$RUNNING_CONTAINERS" ]; then
-  COMPOSE_ATIVO=true
-elif docker ps --filter "name=ascent" --filter "name=mysql" -q 2>/dev/null | grep -q .; then
-  COMPOSE_ATIVO=true
-fi
-
-if [ "$COMPOSE_ATIVO" = true ]; then
-  echo ">> Compose/containers detectados de pé. Derrubando serviços sem apagar dados/volumes..."
-  compose down 2>/dev/null || true
-  echo ">> Compose derrubado com sucesso. Dados preservados em /dados/mysql."
-else
-  echo ">> O compose não está de pé no momento. Prosseguindo..."
-  compose down 2>/dev/null || true
 fi
 compose down 2>/dev/null || true
 
@@ -206,24 +322,15 @@ porta_em_uso() {
   else
     return 1
   fi
-fi
-
-echo "=== 5. Atualizando imagens Docker (pull) ==="
-echo ">> Baixando imagens atualizadas..."
-compose pull || true
-docker pull lucasveneroso/ascent:ascent-logs || true
-docker pull "${APACHEPOI_IMAGE:-lucasveneroso/ascent:ascent-apachepoi-s3}" || true
-
-echo "=== 6. Subindo containers atualizados via docker compose ==="
-compose up -d --remove-orphans
+}
 
 if porta_em_uso 80; then
   echo ">> Porta 80 está em uso. Tentando parar servidores web conflitantes (apache2/nginx/httpd/caddy)..."
   for svc in apache2 nginx httpd caddy; do
-    if systemctl is-active --quiet "$svc" 2>/dev/null || pgrep -x "$svc" >/dev/null 2>&1; then
+    if (command -v systemctl &>/dev/null && systemctl is-active --quiet "$svc" 2>/dev/null) || pgrep -x "$svc" >/dev/null 2>&1; then
       echo ">> Parando serviço conflitante: $svc"
-      sudo systemctl stop "$svc" 2>/dev/null || sudo service "$svc" stop 2>/dev/null || true
-      sudo systemctl disable "$svc" 2>/dev/null || true
+      run_root systemctl stop "$svc" 2>/dev/null || run_root service "$svc" stop 2>/dev/null || true
+      run_root systemctl disable "$svc" 2>/dev/null || true
     fi
   done
   sleep 1
@@ -244,27 +351,15 @@ else
   echo ">> Porta 8080 livre para o ascent-logs."
 fi
 
-docker rm -f ascent-logs >/dev/null 2>&1 || true
-docker run -d \
-  --name ascent-logs \
-  --network "$NETWORK" \
-  --restart unless-stopped \
-  -p 8080:8080 \
-  --env-file "$ENV_FILE" \
-  -e DB_HOST=mysql \
-  -e DB_PORT=3306 \
-  lucasveneroso/ascent:ascent-logs >/dev/null 2>&1 || {
-    echo ">> AVISO: Não foi possível iniciar container ascent-logs."
-  }
+echo "=== 7. Atualizando imagens Docker (pull) ==="
+compose pull || true
+docker pull lucasveneroso/ascent:ascent-logs || true
+docker pull "${APACHEPOI_IMAGE:-lucasveneroso/ascent:ascent-apachepoi-s3}" || true
 
-compose() {
-  "${COMPOSE[@]}" --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
-}
-
-echo "=== 7. Subindo MySQL e ascent-api via docker compose ==="
+echo "=== 8. Subindo MySQL e ascent-api via docker compose ==="
 compose up -d --remove-orphans
 
-echo "=== 8. Aguardando o MySQL ficar pronto ==="
+echo "=== 9. Aguardando o MySQL ficar pronto ==="
 MYSQL_ID="$(compose ps -q mysql 2>/dev/null | head -n1)"
 if [ -n "$MYSQL_ID" ]; then
   for _ in $(seq 1 60); do
@@ -277,7 +372,7 @@ if [ -n "$MYSQL_ID" ]; then
   done
 fi
 
-echo "=== 9. Garantindo schema + dados iniciais no MySQL ==="
+echo "=== 10. Garantindo schema + dados iniciais no MySQL ==="
 if [ -f "$SCRIPT_DIR/database/ascent.sql" ]; then
   DB_USER=$(grep -E "^DB_USER=" "$ENV_FILE" | tail -n1 | cut -d= -f2- | tr -d '\r')
   DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | tail -n1 | cut -d= -f2- | tr -d '\r')
@@ -288,19 +383,35 @@ if [ -f "$SCRIPT_DIR/database/ascent.sql" ]; then
     echo ">> Schema e dados conferidos com sucesso." || echo ">> AVISO: Não foi possível executar ascent.sql automaticamente."
 fi
 
-echo "=== 10. Inicializando ascent-logs ==="
-NETWORK=""
-if [ -n "$MYSQL_ID" ]; then
-  NETWORK="$(docker inspect -f '{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}{{end}}' "$MYSQL_ID" 2>/dev/null || true)"
+echo "=== 11. Gerando script de inicialização do ascent-logs (via cron) ==="
+cat << 'EOF' > "$SCRIPT_DIR/start-logs.sh"
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="$SCRIPT_DIR/.env"
+LOCK_FILE="$SCRIPT_DIR/.start-logs.lock"
+CONTAINER="ascent-logs"
+IMAGE="${LOGS_IMAGE:-lucasveneroso/ascent:ascent-logs}"
+
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  exit 0
 fi
-echo "=== 10. Configurando DuckDNS + crontab @reboot ==="
-echo "=== 7. Inicializando ascent-logs ==="
-if [ -f "$SCRIPT_DIR/start-logs.sh" ]; then
-  bash "$SCRIPT_DIR/start-logs.sh" || {
-    echo ">> AVISO: Não foi possível iniciar ascent-logs."
-  }
-else
-  echo ">> AVISO: start-logs.sh não encontrado."
+
+if [ ! -f "$ENV_FILE" ]; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERRO: .env não encontrado em $SCRIPT_DIR"
+  exit 1
+fi
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" = "true" ]; then
+  exit 0
+fi
+
+MYSQL_ID="$(docker ps -q --filter "name=^/ascent-mysql$" | head -n1)"
+if [ -z "$MYSQL_ID" ]; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ascent-mysql não está rodando. Aguardando próximo ciclo."
+  exit 0
 fi
 
 NETWORK="$(docker inspect -f '{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}{{end}}' "$MYSQL_ID" 2>/dev/null || true)"
@@ -323,7 +434,7 @@ EOF
 chmod +x "$SCRIPT_DIR/start.sh" "$SCRIPT_DIR/start-logs.sh" "$SCRIPT_DIR/apache-po.sh" "$SCRIPT_DIR/setup-duckdns.sh" 2>/dev/null || true
 echo ">> Script start-logs.sh gerado (ascent-logs não foi iniciado agora; subirá pelo cron)."
 
-echo "=== 11. Configurando DuckDNS + crontabs ==="
+echo "=== 12. Configurando DuckDNS + crontabs ==="
 if [ -f "$SCRIPT_DIR/setup-duckdns.sh" ]; then
   bash "$SCRIPT_DIR/setup-duckdns.sh"
 else
