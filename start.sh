@@ -135,6 +135,55 @@ echo "=== 5. Derrubando containers anteriores sem apagar volumes/dados ==="
 RUNNING_CONTAINERS="$(compose ps --services --filter "status=running" 2>/dev/null || compose ps -q 2>/dev/null || true)"
 if [ -n "$RUNNING_CONTAINERS" ] || docker ps --filter "name=ascent" --filter "name=mysql" -q 2>/dev/null | grep -q .; then
   echo ">> Compose/containers detectados de pé. Derrubando serviços sem apagar volumes..."
+  compose down 2>/dev/null || true
+else
+  compose down 2>/dev/null || true
+fi
+
+echo "=== 3. Preparando volume do MySQL (Persistência no EBS em /dados/mysql) ==="
+echo "=== 3. Removendo apenas containers legados (fora do compose) ==="
+for antigo in mysql; do
+  if docker inspect "$antigo" >/dev/null 2>&1; then
+    dono="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$antigo" 2>/dev/null || true)"
+    if [ -z "$dono" ]; then
+      echo ">> Removendo container legado: $antigo"
+      docker rm -f "$antigo" >/dev/null 2>&1 || true
+    fi
+  fi
+done
+
+echo "=== 4. Preparando volume do MySQL ==="
+# Sem este diretório o compose pode falhar ou subir MySQL sem persistência.
+sudo mkdir -p /dados/mysql 2>/dev/null || mkdir -p /dados/mysql 2>/dev/null || true
+# Garante que o diretório do banco no EBS secundário existe
+if [ "$IS_EC2" = true ]; then
+  sudo mkdir -p /dados/mysql
+  sudo chmod 777 /dados/mysql 2>/dev/null || true
+else
+  sudo mkdir -p /dados/mysql 2>/dev/null || mkdir -p /dados/mysql 2>/dev/null || true
+  sudo chmod 777 /dados/mysql 2>/dev/null || chmod 777 /dados/mysql 2>/dev/null || true
+fi
+
+# Remove apenas containers remanescentes para evitar conflito de nome no Docker daemon
+# (Nunca usa -v; dados em /dados/mysql continuam 100% preservados)
+echo "=== 4. Validando se o compose está de pé ==="
+COMPOSE_ATIVO=false
+
+# Valida se há containers do compose rodando ou com status ativo
+RUNNING_CONTAINERS="$(compose ps --services --filter "status=running" 2>/dev/null || compose ps -q 2>/dev/null || true)"
+if [ -n "$RUNNING_CONTAINERS" ]; then
+  COMPOSE_ATIVO=true
+elif docker ps --filter "name=ascent" --filter "name=mysql" -q 2>/dev/null | grep -q .; then
+  COMPOSE_ATIVO=true
+fi
+
+if [ "$COMPOSE_ATIVO" = true ]; then
+  echo ">> Compose/containers detectados de pé. Derrubando serviços sem apagar dados/volumes..."
+  compose down 2>/dev/null || true
+  echo ">> Compose derrubado com sucesso. Dados preservados em /dados/mysql."
+else
+  echo ">> O compose não está de pé no momento. Prosseguindo..."
+  compose down 2>/dev/null || true
 fi
 compose down 2>/dev/null || true
 
@@ -157,7 +206,16 @@ porta_em_uso() {
   else
     return 1
   fi
-}
+fi
+
+echo "=== 5. Atualizando imagens Docker (pull) ==="
+echo ">> Baixando imagens atualizadas..."
+compose pull || true
+docker pull lucasveneroso/ascent:ascent-logs || true
+docker pull "${APACHEPOI_IMAGE:-lucasveneroso/ascent:ascent-apachepoi-s3}" || true
+
+echo "=== 6. Subindo containers atualizados via docker compose ==="
+compose up -d --remove-orphans
 
 if porta_em_uso 80; then
   echo ">> Porta 80 está em uso. Tentando parar servidores web conflitantes (apache2/nginx/httpd/caddy)..."
@@ -186,10 +244,22 @@ else
   echo ">> Porta 8080 livre para o ascent-logs."
 fi
 
-echo "=== 7. Atualizando imagens Docker (pull) ==="
-compose pull || true
-docker pull lucasveneroso/ascent:ascent-logs || true
-docker pull "${APACHEPOI_IMAGE:-lucasveneroso/ascent:ascent-apachepoi-s3}" || true
+docker rm -f ascent-logs >/dev/null 2>&1 || true
+docker run -d \
+  --name ascent-logs \
+  --network "$NETWORK" \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  --env-file "$ENV_FILE" \
+  -e DB_HOST=mysql \
+  -e DB_PORT=3306 \
+  lucasveneroso/ascent:ascent-logs >/dev/null 2>&1 || {
+    echo ">> AVISO: Não foi possível iniciar container ascent-logs."
+  }
+
+compose() {
+  "${COMPOSE[@]}" --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+}
 
 echo "=== 7. Subindo MySQL e ascent-api via docker compose ==="
 compose up -d --remove-orphans
@@ -218,35 +288,19 @@ if [ -f "$SCRIPT_DIR/database/ascent.sql" ]; then
     echo ">> Schema e dados conferidos com sucesso." || echo ">> AVISO: Não foi possível executar ascent.sql automaticamente."
 fi
 
-echo "=== 10. Gerando script de inicialização do ascent-logs (via cron) ==="
-cat << 'EOF' > "$SCRIPT_DIR/start-logs.sh"
-#!/bin/bash
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="$SCRIPT_DIR/.env"
-LOCK_FILE="$SCRIPT_DIR/.start-logs.lock"
-CONTAINER="ascent-logs"
-IMAGE="${LOGS_IMAGE:-lucasveneroso/ascent:ascent-logs}"
-
-exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
-  exit 0
+echo "=== 10. Inicializando ascent-logs ==="
+NETWORK=""
+if [ -n "$MYSQL_ID" ]; then
+  NETWORK="$(docker inspect -f '{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}{{end}}' "$MYSQL_ID" 2>/dev/null || true)"
 fi
-
-if [ ! -f "$ENV_FILE" ]; then
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERRO: .env não encontrado em $SCRIPT_DIR"
-  exit 1
-fi
-
-if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" = "true" ]; then
-  exit 0
-fi
-
-MYSQL_ID="$(docker ps -q --filter "name=^/ascent-mysql$" | head -n1)"
-if [ -z "$MYSQL_ID" ]; then
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ascent-mysql não está rodando. Aguardando próximo ciclo."
-  exit 0
+echo "=== 10. Configurando DuckDNS + crontab @reboot ==="
+echo "=== 7. Inicializando ascent-logs ==="
+if [ -f "$SCRIPT_DIR/start-logs.sh" ]; then
+  bash "$SCRIPT_DIR/start-logs.sh" || {
+    echo ">> AVISO: Não foi possível iniciar ascent-logs."
+  }
+else
+  echo ">> AVISO: start-logs.sh não encontrado."
 fi
 
 NETWORK="$(docker inspect -f '{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}{{end}}' "$MYSQL_ID" 2>/dev/null || true)"

@@ -113,7 +113,7 @@
       : null;
 
     if (cacheFuncionalidades !== null) {
-      if (!temFuncionalidade(cacheFuncionalidades, funcionalidade)) {
+      if (cacheFuncionalidades.indexOf(funcionalidade) === -1) {
         alert("Você não tem permissão para acessar esta página.");
         window.location.href = "acessoRapido.html";
       }
@@ -168,6 +168,22 @@
         acessoGrid.style.visibility = "";
       }
       document.documentElement.classList.add("permissoes-prontas");
+    }
+
+    var cacheFuncionalidades = typeof obterFuncionalidadesCargoCache === "function"
+      ? obterFuncionalidadesCargoCache()
+      : null;
+
+    if (cacheFuncionalidades !== null) {
+      aplicarRegras(cacheFuncionalidades);
+      return Promise.resolve(cacheFuncionalidades);
+    }
+
+    if (navEl) {
+      navEl.style.visibility = "hidden";
+    }
+    if (acessoGrid) {
+      acessoGrid.style.visibility = "hidden";
     }
 
     var cacheFuncionalidades = typeof obterFuncionalidadesCargoCache === "function"
