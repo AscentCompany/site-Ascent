@@ -309,6 +309,14 @@ AUTO_IMPORT=true
 AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
 AWS_SESSION_TOKEN=
+
+# =============================================================
+# DuckDNS (opcional) — usado por ./setup-duckdns.sh
+# DUCKDNS_IP vazio = auto-detecta o IP público do servidor.
+# =============================================================
+DUCKDNS_TOKEN=
+DUCKDNS_DOMAIN=ascent-aviacao
+DUCKDNS_IP=
 EOF
   echo ".env criado com sucesso!"
 else
