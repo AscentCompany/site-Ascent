@@ -53,8 +53,8 @@
 
     let texto = obterTextoCurto();
     btn.innerHTML =
-      'Filtrar <span class="btn-filtrar-sep">·</span> ' +
-      '<span class="btn-filtrar-periodo">' + texto + '</span> ' +
+      '<span class="btn-filtrar-texto">Filtrar <span class="btn-filtrar-sep">·</span> ' +
+      '<span class="btn-filtrar-periodo">' + texto + '</span></span>' +
       '<i class="fi fi-rr-settings-sliders"></i>';
     btn.title = 'Período analisado: ' + obterRotulo();
   }

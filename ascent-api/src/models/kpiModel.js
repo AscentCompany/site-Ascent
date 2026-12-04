@@ -275,11 +275,11 @@ function montarRotaIncidenciaItem(rotaRow, totalVoos) {
 
     let voosRota = Number(rotaRow.quantidadeVoos) || 0;
     let percentual = Number(((voosRota / totalVoos) * 100).toFixed(1));
-    let icaoOrigem = rotaRow.icaoOrigem || rotaRow.nomeOrigem;
-    let icaoDestino = rotaRow.icaoDestino || rotaRow.nomeDestino;
+    let codigoOrigem = rotaRow.iataOrigem || rotaRow.icaoOrigem || rotaRow.nomeOrigem;
+    let codigoDestino = rotaRow.iataDestino || rotaRow.icaoDestino || rotaRow.nomeDestino;
 
     return {
-        rota: `${icaoOrigem} - ${icaoDestino}`,
+        rota: `${codigoOrigem} - ${codigoDestino}`,
         nomeCompletoRota: `${rotaRow.nomeOrigem} - ${rotaRow.nomeDestino}`,
         quantidadeVoos: voosRota,
         totalVoos: totalVoos,
@@ -307,6 +307,8 @@ function obterRotaMaiorIncidencia(idCompanhia, janela) {
         SELECT
             top.idOrigem,
             top.idDestino,
+            NULLIF(TRIM(origem.iata), '') AS iataOrigem,
+            NULLIF(TRIM(destino.iata), '') AS iataDestino,
             NULLIF(TRIM(origem.icao), '') AS icaoOrigem,
             NULLIF(TRIM(destino.icao), '') AS icaoDestino,
             COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)) AS nomeOrigem,
@@ -343,6 +345,8 @@ function obterRotaMaiorIncidencia(idCompanhia, janela) {
         SELECT
             top.idOrigem,
             top.idDestino,
+            NULLIF(TRIM(origem.iata), '') AS iataOrigem,
+            NULLIF(TRIM(destino.iata), '') AS iataDestino,
             NULLIF(TRIM(origem.icao), '') AS icaoOrigem,
             NULLIF(TRIM(destino.icao), '') AS icaoDestino,
             COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)) AS nomeOrigem,
@@ -405,9 +409,11 @@ function montarAeroportoMenorProcuraItem(row) {
     let taxaOcupacao = totalAssentos > 0
         ? Number(((totalPass / totalAssentos) * 100).toFixed(1))
         : null;
+    let codigo = row.iata || row.icao || row.nomeAeroporto;
 
     return {
-        icao: row.icao || row.nomeAeroporto,
+        icao: codigo,
+        iata: codigo,
         nomeAeroporto: row.nomeAeroporto,
         totalPassageiros: totalPass,
         totalAssentos: totalAssentos,
@@ -426,6 +432,7 @@ function obterAeroportoMenorProcura(idCompanhia, janela) {
     let sqlCompanhia = `
         SELECT
             top.idAeroporto,
+            NULLIF(TRIM(a.iata), '') AS iata,
             NULLIF(TRIM(a.icao), '') AS icao,
             COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
             top.quantidadeVoos,
@@ -454,6 +461,7 @@ function obterAeroportoMenorProcura(idCompanhia, janela) {
     let sqlMercado = `
         SELECT
             top.idAeroporto,
+            NULLIF(TRIM(a.iata), '') AS iata,
             NULLIF(TRIM(a.icao), '') AS icao,
             COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
             top.quantidadeVoos,
@@ -499,6 +507,7 @@ function montarHubCirculacaoItem(hubRow, totalVoos) {
     if (!hubRow || totalVoos <= 0) {
         return {
             icao: null,
+            iata: null,
             nomeAeroporto: null,
             voosNoAeroporto: 0,
             totalVoos: totalVoos || 0,
@@ -511,9 +520,11 @@ function montarHubCirculacaoItem(hubRow, totalVoos) {
     let percentual = percentualBruto >= 10
         ? Math.round(percentualBruto)
         : Number(percentualBruto.toFixed(1));
+    let codigo = hubRow.iata || hubRow.icao || hubRow.nomeAeroporto;
 
     return {
-        icao: hubRow.icao || hubRow.nomeAeroporto,
+        icao: codigo,
+        iata: codigo,
         nomeAeroporto: hubRow.nomeAeroporto,
         voosNoAeroporto: voosHub,
         totalVoos: totalVoos,
@@ -539,6 +550,7 @@ function obterHubMaiorCirculacao(idCompanhia, janela) {
     let sqlHubCompanhia = `
         SELECT
             top.idAeroporto,
+            NULLIF(TRIM(a.iata), '') AS iata,
             NULLIF(TRIM(a.icao), '') AS icao,
             COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
             top.voosNoAeroporto
@@ -567,6 +579,7 @@ function obterHubMaiorCirculacao(idCompanhia, janela) {
     let sqlHubMercado = `
         SELECT
             top.idAeroporto,
+            NULLIF(TRIM(a.iata), '') AS iata,
             NULLIF(TRIM(a.icao), '') AS icao,
             COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
             top.voosNoAeroporto

@@ -34,7 +34,7 @@ public class AeroportoDao {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO aeroporto (nomeAeroporto, municipio, uf, regiao, pais, icao) VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO aeroporto (nomeAeroporto, municipio, uf, regiao, pais, icao, iata) VALUES (?,?,?,?,?,?,?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, aeroporto.getNomeAeroporto() != null ? aeroporto.getNomeAeroporto() : "");
             ps.setString(2, aeroporto.getMunicipio()     != null ? aeroporto.getMunicipio()     : "");
@@ -42,6 +42,7 @@ public class AeroportoDao {
             ps.setString(4, aeroporto.getRegiao()        != null ? aeroporto.getRegiao()        : "");
             ps.setString(5, aeroporto.getPais()          != null ? aeroporto.getPais()          : "BRASIL");
             ps.setString(6, aeroporto.getIcao()          != null ? aeroporto.getIcao()          : "");
+            ps.setString(7, aeroporto.getIata()          != null ? aeroporto.getIata()          : "");
             return ps;
         }, keyHolder);
 

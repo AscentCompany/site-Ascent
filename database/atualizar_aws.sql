@@ -40,6 +40,23 @@ PREPARE stmt_icao FROM @sql_add_icao;
 EXECUTE stmt_icao;
 DEALLOCATE PREPARE stmt_icao;
 
+-- 1c. Garante coluna iata em aeroporto
+SET @col_iata_exists := (
+  SELECT COUNT(*)
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'aeroporto'
+    AND COLUMN_NAME = 'iata'
+);
+SET @sql_add_iata := IF(
+  @col_iata_exists = 0,
+  'ALTER TABLE aeroporto ADD COLUMN iata VARCHAR(10) NULL DEFAULT NULL;',
+  'SELECT 1;'
+);
+PREPARE stmt_iata FROM @sql_add_iata;
+EXECUTE stmt_iata;
+DEALLOCATE PREPARE stmt_iata;
+
 -- 2. Permissoes padrao do sistema
 INSERT INTO permissao (nomePermissao)
 SELECT 'Acessar Dashboard Rotas' FROM DUAL

@@ -29,9 +29,9 @@ function obterInformativoRotas(idCompanhia, janelaOuAno) {
     let sql = `
         SELECT
             CONCAT(
-                COALESCE(NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
+                COALESCE(NULLIF(TRIM(origem.iata), ''), NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',
-                COALESCE(NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
+                COALESCE(NULLIF(TRIM(destino.iata), ''), NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
             ) AS rota,
             CONCAT(
                 COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
@@ -54,6 +54,7 @@ function obterInformativoRotas(idCompanhia, janelaOuAno) {
           AND av.numAssentos > 0
           ${filtro.clausula}
         GROUP BY partida.fkAeroporto, chegada.fkAeroporto,
+                 origem.iata, destino.iata,
                  origem.icao, destino.icao,
                  origem.nomeAeroporto, destino.nomeAeroporto,
                  origem.municipio, destino.municipio;
@@ -189,10 +190,10 @@ function obterDemandaPorRota(idCompanhia, janelaOuAno) {
     let sql = `
         SELECT
             CONCAT(
-                COALESCE(NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
+                COALESCE(NULLIF(TRIM(origem.iata), ''), NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',
-                COALESCE(NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
-            ) AS rotaIcao,
+                COALESCE(NULLIF(TRIM(destino.iata), ''), NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
+            ) AS rota,
             CONCAT(
                 COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',

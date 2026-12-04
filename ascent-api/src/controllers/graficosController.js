@@ -16,14 +16,15 @@ function buscarInformativoRotas(req, res) {
     graficosModel.obterInformativoRotas(idCompanhia, janelaInfo)
         .then(function (resultado) {
             let rotas = resultado.map(function (registro) {
-                let totalPassageiros = Number(registro.totalPassageiros);
-                let totalAssentos = Number(registro.totalAssentos);
-
+                let totalPassageiros = Number(registro.totalPassageiros) || 0;
+                let totalAssentos = Number(registro.totalAssentos) || 0;
                 return {
                     rota: registro.rota,
                     nomeCompletoRota: registro.nomeCompletoRota,
-                    quantidadeVoos: Number(registro.quantidadeVoos),
-                    taxaOcupacao: (totalPassageiros / totalAssentos) * 100,
+                    quantidadeVoos: Number(registro.quantidadeVoos) || 0,
+                    taxaOcupacao: totalAssentos > 0
+                        ? (totalPassageiros / totalAssentos) * 100
+                        : 0,
                     totalPassageiros: totalPassageiros,
                     totalAssentos: totalAssentos
                 };
@@ -206,7 +207,7 @@ function buscarGraficosRotas(req, res) {
 
             let rotas = resultados[2].map(function (registro) {
                 return {
-                    rota: registro.rotaIcao,
+                    rota: registro.rota,
                     nomeCompletoRota: registro.nomeCompletoRota,
                     quantidadeVoos: Number(registro.quantidadeVoos) || 0,
                     totalPassageiros: Number(registro.totalPassageiros) || 0
