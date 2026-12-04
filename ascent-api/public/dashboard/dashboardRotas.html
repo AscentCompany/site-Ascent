@@ -223,6 +223,7 @@
   </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/js/filtroDashboard.js"></script>
 <script src="/js/graficosRotas.js"></script>
 <script>
 
@@ -303,6 +304,10 @@
     return `${Number(numerador).toLocaleString('pt-BR')} / ${Number(denominador).toLocaleString('pt-BR')}`;
   }
 
+  function obterQueryJanela() {
+    return window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
+  }
+
   function carregarKpiRotaMaiorIncidencia() {
     let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-rota-maior-incidencia');
@@ -312,7 +317,7 @@
     let elTaxaMerc = document.getElementById('kpi-rota-taxa-mercado');
     let elSub = document.getElementById('kpi-sub-rota-maior-incidencia');
 
-    fetch(`/api/kpis/rotas/maior-incidencia/${companhiaId}`)
+    fetch(`/api/kpis/rotas/maior-incidencia/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -374,7 +379,7 @@
     let elValorMerc = document.getElementById('kpi-menor-valor-mercado');
     let elSub = document.getElementById('kpi-sub-aeroporto-menor-procura');
 
-    fetch(`/api/kpis/rotas/aeroporto-menor-procura/${companhiaId}`)
+    fetch(`/api/kpis/rotas/aeroporto-menor-procura/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -438,7 +443,7 @@
     let elTaxaMerc = document.getElementById('kpi-hub-taxa-mercado');
     let elSub = document.getElementById('kpi-sub-hub-maior-circulacao');
 
-    fetch(`/api/kpis/rotas/hub-maior-circulacao/${companhiaId}`)
+    fetch(`/api/kpis/rotas/hub-maior-circulacao/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -503,7 +508,7 @@
     let elementoMes = document.getElementById('kpi-mes-maior-procura');
     let elementoSub = document.getElementById('kpi-sub-mes-maior-procura');
 
-    fetch(`/api/kpis/rotas/mes-maior-procura/${companhiaId}`)
+    fetch(`/api/kpis/rotas/mes-maior-procura/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -537,10 +542,21 @@
       });
   }
 
-  carregarKpiRotaMaiorIncidencia();
-  carregarKpiAeroportoMenorProcura();
-  carregarKpiHubMaiorCirculacao();
-  carregarKpiMesMaiorProcura();
+  function carregarKpisRotas() {
+    carregarKpiRotaMaiorIncidencia();
+    carregarKpiAeroportoMenorProcura();
+    carregarKpiHubMaiorCirculacao();
+    carregarKpiMesMaiorProcura();
+  }
+
+  carregarKpisRotas();
+
+  if (window.FiltroDashboard) {
+    FiltroDashboard.inicializar(function () {
+      carregarKpisRotas();
+      carregarGraficosRotas();
+    });
+  }
 
   // No mobile/touch (sem hover), tocar no ICAO exibe um balao flutuante com o nome completo
   (function configurarTooltipTouchKpis() {

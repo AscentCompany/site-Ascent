@@ -1,4 +1,5 @@
 var graficosModel = require("../models/graficosModel");
+var { resolverJanela } = require("../utils/janelaAnalise");
 
 function buscarInformativoRotas(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
@@ -10,9 +11,9 @@ function buscarInformativoRotas(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
-    graficosModel.obterInformativoRotas(idCompanhia, anoReferencia)
+    graficosModel.obterInformativoRotas(idCompanhia, janelaInfo)
         .then(function (resultado) {
             let rotas = resultado.map(function (registro) {
                 let totalPassageiros = Number(registro.totalPassageiros);
@@ -48,7 +49,8 @@ function buscarInformativoRotas(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
                     rotasMaiorOcupacao: maiorOcupacao.slice(0, 5),
                     rotasMenorOcupacao: menorOcupacao.slice(0, 5),
                     taxaOcupacaoMedia: taxaOcupacaoMedia,
@@ -83,11 +85,11 @@ function buscarGraficosOperacoes(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
     Promise.all([
-        graficosModel.obterPontosCapacidadeOcupacao(idCompanhia, anoReferencia),
-        graficosModel.obterMediasMensaisProcura(idCompanhia, anoReferencia)
+        graficosModel.obterPontosCapacidadeOcupacao(idCompanhia, janelaInfo),
+        graficosModel.obterMediasMensaisProcura(idCompanhia, janelaInfo)
     ])
         .then(function (resultados) {
             let pontosMercado = [];
@@ -136,7 +138,8 @@ function buscarGraficosOperacoes(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
                     dispersaoCapacidade: {
                         companhia: pontosCompanhia,
                         mercado: pontosMercado
@@ -169,12 +172,12 @@ function buscarGraficosRotas(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
     Promise.all([
-        graficosModel.obterDemandaMensalPorTipo(idCompanhia, anoReferencia),
-        graficosModel.obterDemandaHorarioPorTipo(idCompanhia, anoReferencia),
-        graficosModel.obterDemandaPorRota(idCompanhia, anoReferencia)
+        graficosModel.obterDemandaMensalPorTipo(idCompanhia, janelaInfo),
+        graficosModel.obterDemandaHorarioPorTipo(idCompanhia, janelaInfo),
+        graficosModel.obterDemandaPorRota(idCompanhia, janelaInfo)
     ])
         .then(function (resultados) {
             let comerciaisMes = new Array(12).fill(0);
@@ -213,7 +216,8 @@ function buscarGraficosRotas(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
                     demandaMensal: {
                         comerciais: comerciaisMes,
                         turisticos: turisticosMes

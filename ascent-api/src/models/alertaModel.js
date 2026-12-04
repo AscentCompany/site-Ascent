@@ -1,6 +1,7 @@
 let database = require("../../database/config");
 let http = require("http");
 let fs = require("fs");
+let { resolverJanela, montarFiltroData } = require("../utils/janelaAnalise");
 
 
 function notificarAlertas(rotas, faixaOcupacao) {
@@ -108,11 +109,17 @@ function editarRegra(idRegra, faixaOcupacao, severidade, janelaAnalise, janelaIn
 function inserirAlertas(rotas, r, idRegra, idCompanhia) {
     if (!rotas.length) return Promise.resolve();
 
-    let values = rotas.map(function (rt) {
-        return `('${rt.origemIata}', '${rt.destinoIata}', ${rt.ocupacaoMedia}, '${r.severidade}', 0, ${idRegra}, ${idCompanhia})`;
-    }).join(", ");
+    let placeholders = [];
+    let params = [];
+    rotas.forEach(function (rt) {
+        placeholders.push("(?, ?, ?, ?, 0, ?, ?)");
+        params.push(rt.origemIata, rt.destinoIata, rt.ocupacaoMedia, r.severidade, idRegra, idCompanhia);
+    });
 
-    return database.executar(`INSERT INTO alerta (origemIata, destinoIata, ocupacaoMedia, severidade, lida, fkRegraAlerta, fkCompanhia) VALUES ${values};`)
+    return database.executar(
+        `INSERT INTO alerta (origemIata, destinoIata, ocupacaoMedia, severidade, lida, fkRegraAlerta, fkCompanhia) VALUES ${placeholders.join(", ")};`,
+        params
+    )
         .then(function () {
             notificarAlertas(rotas.map(function (rt) {
                 return { origemIata: rt.origemIata, destinoIata: rt.destinoIata, ocupacaoMedia: rt.ocupacaoMedia, severidade: r.severidade };
@@ -135,17 +142,26 @@ function processarRegra(idRegra, idCompanhia) {
             if (!rows.length || !rows[0].ativo) return;
 
             let r = rows[0];
-            let filtroData = "";
+            let clausulaData = "";
+            let paramsData = [];
 
-            if (r.janelaAnalise === "1_ano") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)";
-            else if (r.janelaAnalise === "3_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR)";
-            else if (r.janelaAnalise === "5_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 5 YEAR)";
-            else if (r.janelaAnalise === "10_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 10 YEAR)";
-            else if (r.janelaAnalise === "personalizado" && r.janelaInicio && r.janelaFim)
-                filtroData = `AND ad.dia BETWEEN '${r.janelaInicio}' AND '${r.janelaFim}'`;
+            if (r.janelaAnalise === "personalizado" && r.janelaInicio && r.janelaFim) {
+                clausulaData = "AND ad.dia BETWEEN ? AND ?";
+                paramsData = [r.janelaInicio, r.janelaFim];
+            } else {
+                let janelaInfo = resolverJanela(r.janelaAnalise);
+                let filtro = montarFiltroData("ad.dia", janelaInfo);
+                clausulaData = filtro.clausula;
+                paramsData = filtro.params;
+            }
+
+            // Aeroportos internacionais não têm UF brasileira; faz fallback para ICAO (e país) para evitar origem/destino vazios.
+            let exprOrigem = "COALESCE(NULLIF(TRIM(ao.uf), ''), NULLIF(TRIM(ao.icao), ''), LEFT(NULLIF(TRIM(ao.pais), ''), 10))";
+            let exprDestino = "COALESCE(NULLIF(TRIM(ad2.uf), ''), NULLIF(TRIM(ad2.icao), ''), LEFT(NULLIF(TRIM(ad2.pais), ''), 10))";
 
             return database.executar(`
-                SELECT ao.uf AS origemIata, ad2.uf AS destinoIata,
+                SELECT ${exprOrigem} AS origemIata,
+                       ${exprDestino} AS destinoIata,
                        ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
                 FROM voo v
                 JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao IN ('Partida', 'ORIGEM')
@@ -153,12 +169,14 @@ function processarRegra(idRegra, idCompanhia) {
                 JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
                 JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
                 JOIN aviao av ON av.idAviao = v.fkAviao
-                WHERE v.fkCompanhia = ${idCompanhia} ${filtroData}
+                WHERE v.fkCompanhia = ? ${clausulaData}
                   AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
-                GROUP BY ao.uf, ad2.uf
-                HAVING ocupacaoMedia < ${r.faixaOcupacao}
+                  AND ${exprOrigem} IS NOT NULL
+                  AND ${exprDestino} IS NOT NULL
+                GROUP BY ${exprOrigem}, ${exprDestino}
+                HAVING ocupacaoMedia < ?
                 ORDER BY ocupacaoMedia ASC;
-            `).then(function (rotas) {
+            `, [idCompanhia, ...paramsData, r.faixaOcupacao]).then(function (rotas) {
 
                 return database.executar(`DELETE FROM alerta WHERE fkRegraAlerta = ${idRegra};`)
                     .then(function () {
@@ -226,6 +244,8 @@ function detalheAlerta(idAlerta, idCompanhia) {
         if (!rows.length) return Promise.reject("Alerta não encontrado.");
 
         let al = rows[0];
+        let exprOrigem = "COALESCE(NULLIF(TRIM(ao.uf), ''), NULLIF(TRIM(ao.icao), ''), LEFT(NULLIF(TRIM(ao.pais), ''), 10))";
+        let exprDestino = "COALESCE(NULLIF(TRIM(ad2.uf), ''), NULLIF(TRIM(ad2.icao), ''), LEFT(NULLIF(TRIM(ad2.pais), ''), 10))";
 
         return database.executar(`
             SELECT YEAR(ad.dia) AS ano,
@@ -236,11 +256,11 @@ function detalheAlerta(idAlerta, idCompanhia) {
             JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
             JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
             JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE v.fkCompanhia = ${idCompanhia}
-              AND ao.uf = '${al.origemIata}' AND ad2.uf = '${al.destinoIata}'
+            WHERE v.fkCompanhia = ?
+              AND ${exprOrigem} = ? AND ${exprDestino} = ?
               AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
             GROUP BY YEAR(ad.dia) ORDER BY ano DESC LIMIT 10;
-        `).then(function (historico) {
+        `, [idCompanhia, al.origemIata, al.destinoIata]).then(function (historico) {
             return { alerta: al, historico: historico };
         });
     });

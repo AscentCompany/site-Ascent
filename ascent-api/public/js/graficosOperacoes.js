@@ -52,8 +52,12 @@ function definirEstadoInformativoRotas(mensagem) {
 }
 
 function carregarInformativoRotas() {
-  document.getElementById('ano-informativo-rotas').textContent =
-    new Date().getFullYear() - 1;
+  let rotuloPeriodo = window.FiltroDashboard
+    ? FiltroDashboard.obterRotulo()
+    : String(new Date().getFullYear() - 1);
+  let queryJanela = window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
+
+  document.getElementById('ano-informativo-rotas').textContent = rotuloPeriodo;
 
   let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO);
   if (!Number.isInteger(companhiaId) || companhiaId <= 0) {
@@ -61,7 +65,9 @@ function carregarInformativoRotas() {
     return;
   }
 
-  fetch(`/api/graficos/informativo-rotas/${companhiaId}`)
+  definirEstadoInformativoRotas('Carregando...');
+
+  fetch(`/api/graficos/informativo-rotas/${companhiaId}${queryJanela}`)
     .then(function (resposta) {
       if (!resposta.ok) {
         throw new Error('Erro HTTP: ' + resposta.status);
@@ -374,9 +380,13 @@ function definirEstadoGrafico(idElemento, mensagem) {
 
 function carregarGraficosOperacoes() {
   let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO);
-  let anoPadrao = new Date().getFullYear() - 1;
-  document.getElementById('ano-grafico-evolucao').textContent = anoPadrao;
-  document.getElementById('ano-grafico-mensal').textContent = anoPadrao;
+  let rotuloPeriodo = window.FiltroDashboard
+    ? FiltroDashboard.obterRotulo()
+    : String(new Date().getFullYear() - 1);
+  let queryJanela = window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
+
+  document.getElementById('ano-grafico-evolucao').textContent = rotuloPeriodo;
+  document.getElementById('ano-grafico-mensal').textContent = rotuloPeriodo;
 
   if (!Number.isInteger(companhiaId) || companhiaId <= 0) {
     definirEstadoGrafico('status-grafico-evolucao', 'Não foi possível identificar a companhia.');
@@ -384,7 +394,10 @@ function carregarGraficosOperacoes() {
     return;
   }
 
-  fetch(`/api/graficos/operacoes/${companhiaId}`)
+  definirEstadoGrafico('status-grafico-evolucao', 'Carregando dados...');
+  definirEstadoGrafico('status-grafico-mensal', 'Carregando dados...');
+
+  fetch(`/api/graficos/operacoes/${companhiaId}${queryJanela}`)
     .then(function (resposta) {
       if (!resposta.ok) {
         throw new Error('Erro HTTP: ' + resposta.status);

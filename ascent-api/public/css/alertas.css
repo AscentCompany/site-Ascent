@@ -853,6 +853,37 @@ body.menu-fechado .config-main { margin-left: 0; }
   background: #fff7f0;
   color: var(--al-orange);
 }
+.janela-opcao-full {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.modal-filtro-periodo {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #fafafa;
+  border: 1px solid var(--al-border);
+  font-size: 12px;
+  color: var(--al-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modal-filtro-periodo strong {
+  color: var(--al-text);
+  font-weight: 800;
+}
+
+.btn-filtrar .btn-filtrar-sep {
+  opacity: .5;
+  margin: 0 2px;
+}
+.btn-filtrar .btn-filtrar-periodo {
+  font-weight: 700;
+  color: var(--al-orange);
+}
 
 .personalizado-campos {
   display: none;
