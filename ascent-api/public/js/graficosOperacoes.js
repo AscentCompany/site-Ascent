@@ -25,6 +25,9 @@ function renderizarRotas(elemento, rotas, classeOcupacao) {
   rotas.forEach(function (rota) {
     let linha = document.createElement('div');
     linha.className = 'linha-rota';
+    if (rota.pertenceCompanhia) {
+      linha.style.fontWeight = '700';
+    }
 
     let nomeRota = document.createElement('span');
     nomeRota.textContent = rota.rota;

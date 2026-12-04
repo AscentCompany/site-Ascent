@@ -24,7 +24,8 @@ function buscarInformativoRotas(req, res) {
                     quantidadeVoos: Number(registro.quantidadeVoos),
                     taxaOcupacao: (totalPassageiros / totalAssentos) * 100,
                     totalPassageiros: totalPassageiros,
-                    totalAssentos: totalAssentos
+                    totalAssentos: totalAssentos,
+                    pertenceCompanhia: Number(registro.voosCompanhia) > 0
                 };
             });
 

@@ -23,26 +23,32 @@ function obterInformativoRotas(idCompanhia, anoReferencia) {
                 ' - ',
                 COALESCE(NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
             ) AS nomeCompletoRota,
-            COUNT(DISTINCT v.idVoo) AS quantidadeVoos,
-            SUM(v.qtdPassageiros) AS totalPassageiros,
-            SUM(av.numAssentos) AS totalAssentos
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao partida
-            ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
-        STRAIGHT_JOIN aeroportoDirecao chegada
-            ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
-        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-        STRAIGHT_JOIN aeroporto origem ON origem.idAeroporto = partida.fkAeroporto
-        STRAIGHT_JOIN aeroporto destino ON destino.idAeroporto = chegada.fkAeroporto
-        WHERE v.fkCompanhia = ?
-          AND v.qtdPassageiros IS NOT NULL
-          AND av.numAssentos > 0
-          AND partida.dia >= ?
-          AND partida.dia < ?
-        GROUP BY partida.fkAeroporto, chegada.fkAeroporto,
-                 origem.icao, destino.icao,
-                 origem.nomeAeroporto, destino.nomeAeroporto,
-                 origem.municipio, destino.municipio;
+            agrupado.quantidadeVoos,
+            agrupado.totalPassageiros,
+            agrupado.totalAssentos,
+            agrupado.voosCompanhia
+        FROM (
+            SELECT
+                partida.fkAeroporto AS idOrigem,
+                chegada.fkAeroporto AS idDestino,
+                COUNT(*) AS quantidadeVoos,
+                SUM(v.qtdPassageiros) AS totalPassageiros,
+                SUM(av.numAssentos) AS totalAssentos,
+                SUM(v.fkCompanhia = ?) AS voosCompanhia
+            FROM aeroportoDirecao partida
+            STRAIGHT_JOIN voo v ON v.idVoo = partida.fkVoo
+            STRAIGHT_JOIN aeroportoDirecao chegada
+                ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
+            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+            WHERE partida.direcao = 'Partida'
+              AND partida.dia >= ?
+              AND partida.dia < ?
+              AND v.qtdPassageiros IS NOT NULL
+              AND av.numAssentos > 0
+            GROUP BY partida.fkAeroporto, chegada.fkAeroporto
+        ) agrupado
+        JOIN aeroporto origem ON origem.idAeroporto = agrupado.idOrigem
+        JOIN aeroporto destino ON destino.idAeroporto = agrupado.idDestino;
     `;
 
     return database.executar(sql, [
