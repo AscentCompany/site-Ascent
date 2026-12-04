@@ -38,26 +38,31 @@ function obterInformativoRotas(idCompanhia, janelaOuAno) {
                 ' - ',
                 COALESCE(NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
             ) AS nomeCompletoRota,
-            COUNT(DISTINCT v.idVoo) AS quantidadeVoos,
-            SUM(v.qtdPassageiros) AS totalPassageiros,
-            SUM(av.numAssentos) AS totalAssentos
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao partida
-            ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
-        STRAIGHT_JOIN aeroportoDirecao chegada
-            ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
-        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-        STRAIGHT_JOIN aeroporto origem ON origem.idAeroporto = partida.fkAeroporto
-        STRAIGHT_JOIN aeroporto destino ON destino.idAeroporto = chegada.fkAeroporto
-        WHERE v.fkCompanhia = ?
-          AND v.qtdPassageiros IS NOT NULL
-          AND av.numAssentos > 0
-          ${filtro.clausula}
-        GROUP BY partida.fkAeroporto, chegada.fkAeroporto,
-                 origem.iata, destino.iata,
-                 origem.icao, destino.icao,
-                 origem.nomeAeroporto, destino.nomeAeroporto,
-                 origem.municipio, destino.municipio;
+            agrupado.quantidadeVoos,
+            agrupado.totalPassageiros,
+            agrupado.totalAssentos,
+            agrupado.voosCompanhia
+        FROM (
+            SELECT
+                partida.fkAeroporto AS idOrigem,
+                chegada.fkAeroporto AS idDestino,
+                COUNT(*) AS quantidadeVoos,
+                SUM(v.qtdPassageiros) AS totalPassageiros,
+                SUM(av.numAssentos) AS totalAssentos,
+                SUM(v.fkCompanhia = ?) AS voosCompanhia
+            FROM aeroportoDirecao partida
+            STRAIGHT_JOIN voo v ON v.idVoo = partida.fkVoo
+            STRAIGHT_JOIN aeroportoDirecao chegada
+                ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
+            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+            WHERE partida.direcao = 'Partida'
+              ${filtro.clausula}
+              AND v.qtdPassageiros IS NOT NULL
+              AND av.numAssentos > 0
+            GROUP BY partida.fkAeroporto, chegada.fkAeroporto
+        ) agrupado
+        JOIN aeroporto origem ON origem.idAeroporto = agrupado.idOrigem
+        JOIN aeroporto destino ON destino.idAeroporto = agrupado.idDestino;
     `;
 
     return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
@@ -122,6 +127,14 @@ function obterMediasMensaisProcura(idCompanhia, janelaOuAno) {
     return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
+let CONDICAO_TURISTICO = `(
+    v.tipoVoo NOT IN (0, 4)
+    OR DAYOFWEEK(partida.dia) IN (1, 7)
+    OR (DAYOFWEEK(partida.dia) = 6 AND HOUR(partida.hora) >= 15)
+    OR HOUR(partida.hora) < 6
+    OR (MONTH(partida.dia) IN (1, 7, 12) AND HOUR(partida.hora) >= 18)
+)`;
+
 function obterDemandaMensalPorTipo(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
     if (!Number.isInteger(id) || id <= 0) {
@@ -134,8 +147,8 @@ function obterDemandaMensalPorTipo(idCompanhia, janelaOuAno) {
     let sql = `
         SELECT
             MONTH(partida.dia) AS mes,
-            SUM(CASE WHEN v.tipoVoo = 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosComerciais,
-            SUM(CASE WHEN v.tipoVoo <> 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN 0 ELSE v.qtdPassageiros END) AS passageirosComerciais,
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
         FROM voo v
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
@@ -162,8 +175,8 @@ function obterDemandaHorarioPorTipo(idCompanhia, janelaOuAno) {
     let sql = `
         SELECT
             FLOOR(HOUR(partida.hora) / 4) AS faixaHorario,
-            SUM(CASE WHEN v.tipoVoo = 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosComerciais,
-            SUM(CASE WHEN v.tipoVoo <> 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN 0 ELSE v.qtdPassageiros END) AS passageirosComerciais,
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
         FROM voo v
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
