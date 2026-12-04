@@ -48,28 +48,53 @@ function buscarInformativoRotas(req, res) {
                 rotasRanking = rotas;
             }
 
-            let maiorOcupacao = rotasRanking.slice().sort(function (a, b) {
+            let ordenadas = rotasRanking.slice().sort(function (a, b) {
                 return b.taxaOcupacao - a.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
-            let menorOcupacao = rotasRanking.slice().sort(function (a, b) {
+
+            let qtdMaiores = 5;
+            if (ordenadas.length < 10) {
+                qtdMaiores = Math.ceil(ordenadas.length / 2);
+            }
+
+            let rotasMaiorOcupacao = [];
+            for (let i = 0; i < qtdMaiores && i < ordenadas.length; i++) {
+                rotasMaiorOcupacao.push(ordenadas[i]);
+            }
+
+            let restantes = [];
+            for (let i = qtdMaiores; i < ordenadas.length; i++) {
+                restantes.push(ordenadas[i]);
+            }
+            restantes.sort(function (a, b) {
                 return a.taxaOcupacao - b.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
+
+            let rotasMenorOcupacao = [];
+            for (let i = 0; i < 5 && i < restantes.length; i++) {
+                rotasMenorOcupacao.push(restantes[i]);
+            }
+
+            let totalRotasSubutilizadas = 0;
+            let totalRotasGargaloDemanda = 0;
+            for (let i = 0; i < rotasRanking.length; i++) {
+                if (taxaOcupacaoMedia !== null && rotasRanking[i].taxaOcupacao < taxaOcupacaoMedia) {
+                    totalRotasSubutilizadas++;
+                }
+                if (rotasRanking[i].taxaOcupacao <= 50) {
+                    totalRotasGargaloDemanda++;
+                }
+            }
 
             res.json({
                 sucesso: true,
                 dados: {
                     anoReferencia: anoReferencia,
-                    rotasMaiorOcupacao: maiorOcupacao.slice(0, 5),
-                    rotasMenorOcupacao: menorOcupacao.slice(0, 5),
+                    rotasMaiorOcupacao: rotasMaiorOcupacao,
+                    rotasMenorOcupacao: rotasMenorOcupacao,
                     taxaOcupacaoMedia: taxaOcupacaoMedia,
-                    totalRotasSubutilizadas: taxaOcupacaoMedia === null
-                        ? 0
-                        : rotas.filter(function (rota) {
-                            return rota.taxaOcupacao < taxaOcupacaoMedia;
-                        }).length,
-                    totalRotasGargaloDemanda: rotas.filter(function (rota) {
-                        return rota.taxaOcupacao <= 50;
-                    }).length
+                    totalRotasSubutilizadas: totalRotasSubutilizadas,
+                    totalRotasGargaloDemanda: totalRotasGargaloDemanda
                 }
             });
         })
