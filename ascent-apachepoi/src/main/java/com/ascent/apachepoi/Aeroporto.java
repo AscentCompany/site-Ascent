@@ -9,11 +9,16 @@ public class Aeroporto {
     private String regiao;
     private String pais;
     private String icao;
+    private String iata;
 
     public Aeroporto() {
     }
 
     public Aeroporto(Integer idAeroporto, String nomeAeroporto, String municipio, String uf, String regiao, String pais, String icao) {
+        this(idAeroporto, nomeAeroporto, municipio, uf, regiao, pais, icao, null);
+    }
+
+    public Aeroporto(Integer idAeroporto, String nomeAeroporto, String municipio, String uf, String regiao, String pais, String icao, String iata) {
         this.idAeroporto = idAeroporto;
         this.nomeAeroporto = nomeAeroporto;
         this.municipio = municipio;
@@ -21,6 +26,7 @@ public class Aeroporto {
         this.regiao = regiao;
         this.pais = pais;
         this.icao = icao;
+        this.iata = iata;
     }
 
     // <editor-fold desc="Getters e Setters">
@@ -79,6 +85,14 @@ public class Aeroporto {
 
     public void setIcao(String icao) {
         this.icao = icao;
+    }
+
+    public String getIata() {
+        return iata;
+    }
+
+    public void setIata(String iata) {
+        this.iata = iata;
     }
 
     // </editor-fold>

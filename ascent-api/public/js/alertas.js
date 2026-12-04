@@ -51,6 +51,25 @@ document.addEventListener("keydown", function(event) {
 });
 
 
+function escaparHtmlAlerta(texto) {
+  return String(texto || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderizarRotaAlerta(al) {
+  if (!al.origemIata || !al.destinoIata) {
+    return escaparHtmlAlerta(al.rota);
+  }
+  const titleOrigem = al.nomeOrigem ? ' title="' + escaparHtmlAlerta(al.nomeOrigem) + '"' : "";
+  const titleDestino = al.nomeDestino ? ' title="' + escaparHtmlAlerta(al.nomeDestino) + '"' : "";
+  return '<span class="alerta-sigla"' + titleOrigem + '>' + escaparHtmlAlerta(al.origemIata) + '</span> → ' +
+         '<span class="alerta-sigla"' + titleDestino + '>' + escaparHtmlAlerta(al.destinoIata) + '</span>';
+}
+
+
 function carregarPainel() {
   fetch("/alertas/listar/" + idCompanhia)
     .then(r => r.json())
@@ -67,7 +86,7 @@ function carregarPainel() {
         const a = alertas[i];
         html += '<div class="painel-item' + (!a.lida ? " nao-lida" : "") + '" onclick="abrirModal(' + a.idAlerta + ')">';
         html += '<span class="painel-sev">' + (a.severidade === "critico" ? "🔴" : "🟡") + '</span>';
-        html += '<div class="painel-info"><div class="painel-rota">' + a.rota + '</div>';
+        html += '<div class="painel-info"><div class="painel-rota">' + renderizarRotaAlerta(a) + '</div>';
         html += '<div class="painel-ocup">' + Number(a.ocupacaoMedia).toFixed(1) + '% de ocupação média</div></div>';
         html += '<span class="painel-seta">›</span></div>';
       }
@@ -109,7 +128,7 @@ function abrirModal(idAlerta) {
       let html = '<div class="modal-overlay-alerta">';
       html += '<div class="modal-alerta">';
       html += '<div class="modal-alerta-header">';
-      html += '<h2>' + (al.severidade === "critico" ? "🔴" : "🟡") + ' ' + al.rota + ' — Ocupação ' + (al.severidade === "critico" ? "Crítica" : "em Atenção") + '</h2>';
+      html += '<h2>' + (al.severidade === "critico" ? "🔴" : "🟡") + ' ' + renderizarRotaAlerta(al) + ' — Ocupação ' + (al.severidade === "critico" ? "Crítica" : "em Atenção") + '</h2>';
       html += '<button class="modal-fechar" onclick="fecharModal()"><i class="fas fa-xmark"></i></button>';
       html += '</div>';
       html += '<div class="modal-alerta-body"><div class="modal-meta">';
@@ -123,7 +142,6 @@ function abrirModal(idAlerta) {
       html += '</div>';
       html += '<div class="modal-alerta-footer">';
       html += '<button class="btn-modal-sec" onclick="fecharModal()">Fechar</button>';
-      html += '<a class="btn-modal-prim" href="/dashboard/dashboardRotas.html">Ver no dashboard <i class="fas fa-arrow-right"></i></a>';
       html += '</div></div></div>';
 
       document.getElementById("modal-alerta-container").innerHTML = html;

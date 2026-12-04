@@ -251,6 +251,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="/js/alertas.js"></script>
+<script src="/js/filtroDashboard.js"></script>
 <script src="/js/graficosOperacoes.js"></script>
 <script>
 
@@ -262,6 +263,10 @@
   btnMenu.addEventListener('click', () => document.body.classList.toggle('menu-fechado'));
   overlay.addEventListener('click', () => document.body.classList.add('menu-fechado'));
 
+  function obterQueryJanela() {
+    return window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
+  }
+
   function carregarKpiBenchmark() {
     let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-benchmark');
@@ -270,7 +275,7 @@
     let elementoNomeBenchmark = document.getElementById('kpi-nome-benchmark');
     let elementoTaxaBenchmark = document.getElementById('kpi-taxa-benchmark');
 
-    fetch(`/api/kpis/benchmark/${companhiaId}`)
+    fetch(`/api/kpis/benchmark/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -325,15 +330,13 @@
       });
   }
 
-  carregarKpiBenchmark();
-
   function carregarKpiVolumeMedio() {
-    let companhiaId = sessionStorage.COMPANHIA_USUARIO;
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-volume-medio');
     let elementoVolumeCompanhia = document.getElementById('kpi-volume-companhia');
     let elementoVolumeMercado = document.getElementById('kpi-volume-mercado');
 
-    fetch(`/api/kpis/volume-medio/${companhiaId}`)
+    fetch(`/api/kpis/volume-medio/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -374,8 +377,6 @@
       });
   }
 
-  carregarKpiVolumeMedio();
-
   function preencherVariacaoPp(elementoDestino, diferenca, textoComparacao, adicionarSeparador) {
     if (adicionarSeparador) {
       elementoDestino.append(' · ');
@@ -403,7 +404,7 @@
     let elementoMes = document.getElementById('kpi-mes-maior-procura');
     let elementoSub = document.getElementById('kpi-sub-mes-maior-procura');
 
-    fetch('/api/kpis/mes-maior-procura')
+    fetch(`/api/kpis/mes-maior-procura${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -437,8 +438,6 @@
       });
   }
 
-  carregarKpiMesMaiorProcura();
-
   function carregarKpiOcupacaoMedia() {
     let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-ocupacao-media');
@@ -447,7 +446,7 @@
     let elementoNomeMercado = document.getElementById('kpi-nome-ocupacao-mercado');
     let elementoTaxaMercado = document.getElementById('kpi-taxa-ocupacao-mercado');
 
-    fetch(`/api/kpis/ocupacao-media/${companhiaId}`)
+    fetch(`/api/kpis/ocupacao-media/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -503,7 +502,22 @@
       });
   }
 
-  carregarKpiOcupacaoMedia();
+  function carregarKpisOperacoes() {
+    carregarKpiBenchmark();
+    carregarKpiVolumeMedio();
+    carregarKpiMesMaiorProcura();
+    carregarKpiOcupacaoMedia();
+  }
+
+  carregarKpisOperacoes();
+
+  if (window.FiltroDashboard) {
+    FiltroDashboard.inicializar(function () {
+      carregarKpisOperacoes();
+      carregarInformativoRotas();
+      carregarGraficosOperacoes();
+    });
+  }
 
   // No mobile/touch (sem hover), tocar no nome/ICAO exibe um balao flutuante com o nome completo
   (function configurarTooltipTouchOperacoes() {

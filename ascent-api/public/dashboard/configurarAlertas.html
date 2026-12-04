@@ -112,31 +112,7 @@
             <label class="janela-opcao" data-val="3_anos"         onclick="selecionarJanela('3_anos')">3 anos</label>
             <label class="janela-opcao" data-val="5_anos"         onclick="selecionarJanela('5_anos')">5 anos</label>
             <label class="janela-opcao" data-val="10_anos"        onclick="selecionarJanela('10_anos')">10 anos</label>
-            <label class="janela-opcao" data-val="todo_historico" onclick="selecionarJanela('todo_historico')">Todo o histórico</label>
-            <label class="janela-opcao" data-val="personalizado"  onclick="selecionarJanela('personalizado')">Personalizado</label>
-          </div>
-
-          <div class="personalizado-campos" id="personalizado-campos">
-            <label>De</label>
-            <select id="campo-mes-inicio">
-              <option value="01">Janeiro</option><option value="02">Fevereiro</option>
-              <option value="03">Março</option><option value="04">Abril</option>
-              <option value="05">Maio</option><option value="06">Junho</option>
-              <option value="07">Julho</option><option value="08">Agosto</option>
-              <option value="09">Setembro</option><option value="10">Outubro</option>
-              <option value="11">Novembro</option><option value="12">Dezembro</option>
-            </select>
-            <select id="campo-ano-inicio"></select>
-            <label>Até</label>
-            <select id="campo-mes-fim">
-              <option value="01">Janeiro</option><option value="02">Fevereiro</option>
-              <option value="03">Março</option><option value="04">Abril</option>
-              <option value="05">Maio</option><option value="06">Junho</option>
-              <option value="07">Julho</option><option value="08">Agosto</option>
-              <option value="09">Setembro</option><option value="10">Outubro</option>
-              <option value="11">Novembro</option><option value="12">Dezembro</option>
-            </select>
-            <select id="campo-ano-fim"></select>
+            <label class="janela-opcao janela-opcao-full" data-val="todo_historico" onclick="selecionarJanela('todo_historico')">Todo o histórico</label>
           </div>
         </div>
 
@@ -176,17 +152,6 @@
   document.getElementById("nome-usuario").innerHTML = sessionStorage.NOME_USUARIO || "Usuário";
   if (window.innerWidth <= 900) document.body.classList.add("menu-fechado");
 
-  function preencherAnos() {
-    const ano = new Date().getFullYear();
-    let opts = "";
-    for (let a = ano; a >= 2000; a--) opts += "<option value='" + a + "'>" + a + "</option>";
-    document.getElementById("campo-ano-inicio").innerHTML = opts;
-    document.getElementById("campo-ano-fim").innerHTML = opts;
-    document.getElementById("campo-ano-inicio").value = ano - 5;
-    document.getElementById("campo-ano-fim").value = ano;
-  }
-  preencherAnos();
-
   function janelaTexto(janela, inicio, fim) {
     if (janela === "personalizado" && inicio && fim) {
       const meses = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
@@ -204,7 +169,6 @@
   function selecionarJanela(val) {
     janelaAtiva = val;
     document.querySelectorAll(".janela-opcao").forEach(el => el.classList.toggle("selecionada", el.dataset.val === val));
-    document.getElementById("personalizado-campos").classList.toggle("visivel", val === "personalizado");
   }
 
   function abrirModal(regra) {
@@ -218,14 +182,7 @@
     document.getElementById("msg-erro").innerHTML = "";
 
     selecionarSev(regra ? regra.severidade : "");
-    selecionarJanela(regra ? regra.janelaAnalise : "");
-
-    if (regra && regra.janelaAnalise === "personalizado" && regra.janelaInicio) {
-      document.getElementById("campo-mes-inicio").value = regra.janelaInicio.slice(5,7);
-      document.getElementById("campo-ano-inicio").value = regra.janelaInicio.slice(0,4);
-      document.getElementById("campo-mes-fim").value = regra.janelaFim.slice(5,7);
-      document.getElementById("campo-ano-fim").value = regra.janelaFim.slice(0,4);
-    }
+    selecionarJanela(regra && regra.janelaAnalise !== "personalizado" ? regra.janelaAnalise : "");
 
     document.getElementById("modal-overlay").style.display = "flex";
   }
@@ -249,22 +206,13 @@
     if (!sevAtiva) return mostrarErro("Selecione a severidade.");
     if (!janelaAtiva) return mostrarErro("Selecione a janela de análise.");
 
-    let janelaInicio = null;
-    let janelaFim = null;
-
-    if (janelaAtiva === "personalizado") {
-      janelaInicio = document.getElementById("campo-ano-inicio").value + "-" + document.getElementById("campo-mes-inicio").value + "-01";
-      janelaFim = document.getElementById("campo-ano-fim").value + "-" + document.getElementById("campo-mes-fim").value + "-28";
-      if (janelaInicio >= janelaFim) return mostrarErro("A data de início deve ser anterior à data de fim.");
-    }
-
     const url = editandoId ? "/alertas/regras/" + editandoId : "/alertas/regras";
     const method = editandoId ? "PUT" : "POST";
 
     fetch(url, {
       method: method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ faixaOcupacao: faixa, severidade: sevAtiva, janelaAnalise: janelaAtiva, janelaInicio: janelaInicio, janelaFim: janelaFim, ativo: ativo ? 1 : 0, idCompanhia: idCompanhia, idUsuario: idUsuario })
+      body: JSON.stringify({ faixaOcupacao: faixa, severidade: sevAtiva, janelaAnalise: janelaAtiva, janelaInicio: null, janelaFim: null, ativo: ativo ? 1 : 0, idCompanhia: idCompanhia, idUsuario: idUsuario })
     })
     .then(r => r.status === 409 ? r.json().then(d => { mostrarErro(d.mensagem); throw new Error("dup"); }) : r.json())
     .then(() => { fecharModal(); carregarRegras(); })

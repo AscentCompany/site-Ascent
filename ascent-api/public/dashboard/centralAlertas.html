@@ -119,6 +119,24 @@
     document.getElementById("qtd-nao-lidas").innerHTML = naoLidas;
   }
 
+  function escaparHtml(texto) {
+    return String(texto || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderizarRotaComTooltip(al) {
+    if (!al.origemIata || !al.destinoIata) {
+      return escaparHtml(al.rota);
+    }
+    const titleOrigem = al.nomeOrigem ? ' title="' + escaparHtml(al.nomeOrigem) + '"' : "";
+    const titleDestino = al.nomeDestino ? ' title="' + escaparHtml(al.nomeDestino) + '"' : "";
+    return '<span class="alerta-sigla"' + titleOrigem + '>' + escaparHtml(al.origemIata) + '</span> → ' +
+           '<span class="alerta-sigla"' + titleDestino + '>' + escaparHtml(al.destinoIata) + '</span>';
+  }
+
   function renderLista() {
     const lista = document.getElementById("central-lista");
     let html = "";
@@ -130,7 +148,7 @@
       html += '<div class="central-linha' + (!a.lida ? " nao-lida" : "") + '" onclick="abrirDetalhe(' + a.idAlerta + ')">';
       html += '<div class="lida-dot' + (!a.lida ? " ativa" : "") + '"></div>';
       html += '<span class="sev-badge ' + a.severidade + '">' + (a.severidade === "critico" ? "🔴 Crítico" : "🟡 Atenção") + '</span>';
-      html += '<span class="central-rota">' + a.rota + '</span>';
+      html += '<span class="central-rota">' + renderizarRotaComTooltip(a) + '</span>';
       html += '<span class="central-ocup">' + Number(a.ocupacaoMedia).toFixed(1) + '%</span>';
       html += '</div>';
     }
@@ -177,7 +195,7 @@
         let html = '<div class="modal-overlay-alerta">';
         html += '<div class="modal-alerta">';
         html += '<div class="modal-alerta-header">';
-        html += '<h2>' + (al.severidade === "critico" ? "🔴" : "🟡") + ' ' + al.rota + ' — Ocupação ' + (al.severidade === "critico" ? "Crítica" : "em Atenção") + '</h2>';
+        html += '<h2>' + (al.severidade === "critico" ? "🔴" : "🟡") + ' ' + renderizarRotaComTooltip(al) + ' — Ocupação ' + (al.severidade === "critico" ? "Crítica" : "em Atenção") + '</h2>';
         html += '<button class="modal-fechar" onclick="fecharModal()"><i class="fas fa-xmark"></i></button>';
         html += '</div><div class="modal-alerta-body"><div class="modal-meta">';
         html += '<div class="modal-meta-item"><label>Ocupação média da rota</label><span class="' + al.severidade + '">' + Number(al.ocupacaoMedia).toFixed(1) + '%</span></div>';
@@ -189,7 +207,6 @@
 
         html += '</div><div class="modal-alerta-footer">';
         html += '<button class="btn-modal-sec" onclick="fecharModal()">Fechar</button>';
-        html += '<a class="btn-modal-prim" href="/dashboard/dashboardRotas.html">Ver no dashboard <i class="fas fa-arrow-right"></i></a>';
         html += '</div></div></div>';
 
         document.getElementById("modal-alerta-container").innerHTML = html;

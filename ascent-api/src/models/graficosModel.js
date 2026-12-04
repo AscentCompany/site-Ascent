@@ -1,22 +1,37 @@
 var database = require("../../database/config");
+var { resolverJanela, montarFiltroData } = require("../utils/janelaAnalise");
 
-function obterInformativoRotas(idCompanhia, anoReferencia) {
+function normalizarPeriodo(janelaOuAno) {
+    if (janelaOuAno && typeof janelaOuAno === "object" && "codigo" in janelaOuAno) {
+        return janelaOuAno;
+    }
+    if (typeof janelaOuAno === "number" && Number.isInteger(janelaOuAno) && janelaOuAno > 0) {
+        return {
+            codigo: "1_ano",
+            rotulo: String(janelaOuAno),
+            inicio: `${janelaOuAno}-01-01`,
+            fim: `${janelaOuAno + 1}-01-01`,
+            ehAnoUnico: true
+        };
+    }
+    return resolverJanela(janelaOuAno);
+}
+
+function obterInformativoRotas(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
     if (!Number.isInteger(id) || id <= 0) {
         return Promise.reject(new Error("ID da companhia inválido ou não informado."));
     }
 
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Ano de referência inválido ou não informado."));
-    }
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
             CONCAT(
-                COALESCE(NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
+                COALESCE(NULLIF(TRIM(origem.iata), ''), NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',
-                COALESCE(NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
+                COALESCE(NULLIF(TRIM(destino.iata), ''), NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
             ) AS rota,
             CONCAT(
                 COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
@@ -41,8 +56,7 @@ function obterInformativoRotas(idCompanhia, anoReferencia) {
                 ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
             STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
             WHERE partida.direcao = 'Partida'
-              AND partida.dia >= ?
-              AND partida.dia < ?
+              ${filtro.clausula}
               AND v.qtdPassageiros IS NOT NULL
               AND av.numAssentos > 0
             GROUP BY partida.fkAeroporto, chegada.fkAeroporto
@@ -51,19 +65,17 @@ function obterInformativoRotas(idCompanhia, anoReferencia) {
         JOIN aeroporto destino ON destino.idAeroporto = agrupado.idDestino;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
-function obterPontosCapacidadeOcupacao(idCompanhia, anoReferencia) {
+function obterPontosCapacidadeOcupacao(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Companhia ou ano de referência inválido."));
+    if (!Number.isInteger(id) || id <= 0) {
+        return Promise.reject(new Error("Companhia inválida."));
     }
+
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
@@ -75,26 +87,23 @@ function obterPontosCapacidadeOcupacao(idCompanhia, anoReferencia) {
         STRAIGHT_JOIN voo v ON v.idVoo = partida.fkVoo
         STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
         WHERE partida.direcao = 'Partida'
-          AND partida.dia >= ?
-          AND partida.dia < ?
+          ${filtro.clausula}
           AND v.qtdPassageiros IS NOT NULL
           AND av.numAssentos > 0
         GROUP BY av.numAssentos, v.qtdPassageiros;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
-function obterMediasMensaisProcura(idCompanhia, anoReferencia) {
+function obterMediasMensaisProcura(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Companhia ou ano de referência inválido."));
+    if (!Number.isInteger(id) || id <= 0) {
+        return Promise.reject(new Error("Companhia inválida."));
     }
+
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
@@ -107,19 +116,15 @@ function obterMediasMensaisProcura(idCompanhia, anoReferencia) {
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
         STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
         WHERE v.fkCompanhia = ?
-          AND partida.dia >= ?
-          AND partida.dia < ?
+          ${filtro.clausula}
+          AND partida.dia IS NOT NULL
           AND v.qtdPassageiros IS NOT NULL
           AND av.numAssentos > 0
         GROUP BY MONTH(partida.dia)
         ORDER BY mes;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
 let CONDICAO_TURISTICO = `(
@@ -130,12 +135,14 @@ let CONDICAO_TURISTICO = `(
     OR (MONTH(partida.dia) IN (1, 7, 12) AND HOUR(partida.hora) >= 18)
 )`;
 
-function obterDemandaMensalPorTipo(idCompanhia, anoReferencia) {
+function obterDemandaMensalPorTipo(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Companhia ou ano de referência inválido."));
+    if (!Number.isInteger(id) || id <= 0) {
+        return Promise.reject(new Error("Companhia inválida."));
     }
+
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
@@ -146,26 +153,24 @@ function obterDemandaMensalPorTipo(idCompanhia, anoReferencia) {
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
         WHERE v.fkCompanhia = ?
-          AND partida.dia >= ?
-          AND partida.dia < ?
+          ${filtro.clausula}
+          AND partida.dia IS NOT NULL
           AND v.qtdPassageiros IS NOT NULL
         GROUP BY MONTH(partida.dia)
         ORDER BY mes;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
-function obterDemandaHorarioPorTipo(idCompanhia, anoReferencia) {
+function obterDemandaHorarioPorTipo(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Companhia ou ano de referência inválido."));
+    if (!Number.isInteger(id) || id <= 0) {
+        return Promise.reject(new Error("Companhia inválida."));
     }
+
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
@@ -176,35 +181,32 @@ function obterDemandaHorarioPorTipo(idCompanhia, anoReferencia) {
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
         WHERE v.fkCompanhia = ?
-          AND partida.dia >= ?
-          AND partida.dia < ?
+          ${filtro.clausula}
           AND partida.hora IS NOT NULL
           AND v.qtdPassageiros IS NOT NULL
         GROUP BY FLOOR(HOUR(partida.hora) / 4)
         ORDER BY faixaHorario;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
-function obterDemandaPorRota(idCompanhia, anoReferencia) {
+function obterDemandaPorRota(idCompanhia, janelaOuAno) {
     let id = Number(idCompanhia);
-    let ano = Number(anoReferencia);
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(ano) || ano <= 0) {
-        return Promise.reject(new Error("Companhia ou ano de referência inválido."));
+    if (!Number.isInteger(id) || id <= 0) {
+        return Promise.reject(new Error("Companhia inválida."));
     }
+
+    let periodo = normalizarPeriodo(janelaOuAno);
+    let filtro = montarFiltroData("partida.dia", periodo);
 
     let sql = `
         SELECT
             CONCAT(
-                COALESCE(NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
+                COALESCE(NULLIF(TRIM(origem.iata), ''), NULLIF(TRIM(origem.icao), ''), NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',
-                COALESCE(NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
-            ) AS rotaIcao,
+                COALESCE(NULLIF(TRIM(destino.iata), ''), NULLIF(TRIM(destino.icao), ''), NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto))
+            ) AS rota,
             CONCAT(
                 COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)),
                 ' - ',
@@ -224,8 +226,7 @@ function obterDemandaPorRota(idCompanhia, anoReferencia) {
             STRAIGHT_JOIN aeroportoDirecao chegada
                 ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
             WHERE v.fkCompanhia = ?
-              AND partida.dia >= ?
-              AND partida.dia < ?
+              ${filtro.clausula}
             GROUP BY partida.fkAeroporto, chegada.fkAeroporto
             ORDER BY quantidadeVoos DESC, totalPassageiros DESC
             LIMIT 9
@@ -235,11 +236,7 @@ function obterDemandaPorRota(idCompanhia, anoReferencia) {
         ORDER BY top.quantidadeVoos DESC, top.totalPassageiros DESC;
     `;
 
-    return database.executar(sql, [
-        id,
-        ano + "-01-01",
-        (ano + 1) + "-01-01"
-    ], { logResultados: false });
+    return database.executar(sql, [id].concat(filtro.params), { logResultados: false });
 }
 
 module.exports = {

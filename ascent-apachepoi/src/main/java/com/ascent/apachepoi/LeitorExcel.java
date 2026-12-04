@@ -48,12 +48,14 @@ public class LeitorExcel {
         int sgUfOrigem;
         int nmRegiaoOrigem;
         int sgIcaoOrigem;
+        int sgIataOrigem;
         int nmAeroDestino;
         int nmMunicipioDestino;
         int sgUfDestino;
         int nmRegiaoDestino;
         int nmPaisDestino;
         int sgIcaoDestino;
+        int sgIataDestino;
         int dtPartida;
         int hrPartida;
         int dtChegada;
@@ -231,12 +233,14 @@ public class LeitorExcel {
         c.sgUfOrigem        = indiceColuna(cabecalho, "sg_uf_origem");
         c.nmRegiaoOrigem    = indiceColuna(cabecalho, "nm_regiao_origem");
         c.sgIcaoOrigem      = indiceColuna(cabecalho, "sg_icao_origem");
+        c.sgIataOrigem      = indiceColuna(cabecalho, "sg_iata_origem");
         c.nmAeroDestino     = indiceColuna(cabecalho, "nm_aerodromo_destino");
         c.nmMunicipioDestino= indiceColuna(cabecalho, "nm_municipio_destino");
         c.sgUfDestino       = indiceColuna(cabecalho, "sg_uf_destino");
         c.nmRegiaoDestino   = indiceColuna(cabecalho, "nm_regiao_destino");
         c.nmPaisDestino     = indiceColuna(cabecalho, "nm_pais_destino");
         c.sgIcaoDestino     = indiceColuna(cabecalho, "sg_icao_destino");
+        c.sgIataDestino     = indiceColuna(cabecalho, "sg_iata_destino");
         c.dtPartida         = indiceColuna(cabecalho, "dt_partida_real");
         c.hrPartida         = indiceColuna(cabecalho, "hr_partida_real");
         c.dtChegada         = indiceColuna(cabecalho, "dt_chegada_real");
@@ -283,6 +287,7 @@ public class LeitorExcel {
         origem.setRegiao(getStr(linha, c.nmRegiaoOrigem));
         origem.setPais(getStrOuPadrao(linha, c.nmPaisOrigem, "BRASIL"));
         origem.setIcao(getStr(linha, c.sgIcaoOrigem));
+        origem.setIata(getStr(linha, c.sgIataOrigem));
 
         // --- Aeroporto Destino ---
         Aeroporto destino = null;
@@ -295,6 +300,7 @@ public class LeitorExcel {
             destino.setRegiao(getStr(linha, c.nmRegiaoDestino));
             destino.setPais(getStrOuPadrao(linha, c.nmPaisDestino, "BRASIL"));
             destino.setIcao(getStr(linha, c.sgIcaoDestino));
+            destino.setIata(getStr(linha, c.sgIataDestino));
         }
 
         // --- AeroportoDirecao Partida ---

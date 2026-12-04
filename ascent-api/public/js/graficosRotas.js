@@ -289,10 +289,14 @@ if (canvasBarrasRotas) {
 
 function carregarGraficosRotas() {
   let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO);
-  let anoPadrao = new Date().getFullYear() - 1;
-  document.getElementById('ano-grafico-linhas').textContent = anoPadrao;
-  document.getElementById('ano-grafico-horario').textContent = anoPadrao;
-  document.getElementById('ano-grafico-barras').textContent = anoPadrao;
+  let rotuloPeriodo = window.FiltroDashboard
+    ? FiltroDashboard.obterRotulo()
+    : String(new Date().getFullYear() - 1);
+  let queryJanela = window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
+
+  document.getElementById('ano-grafico-linhas').textContent = rotuloPeriodo;
+  document.getElementById('ano-grafico-horario').textContent = rotuloPeriodo;
+  document.getElementById('ano-grafico-barras').textContent = rotuloPeriodo;
 
   if (!Number.isInteger(companhiaId) || companhiaId <= 0) {
     definirEstadoGraficoRotas('status-grafico-linhas', 'Não foi possível identificar a companhia.');
@@ -301,7 +305,11 @@ function carregarGraficosRotas() {
     return;
   }
 
-  fetch(`/api/graficos/rotas/${companhiaId}`)
+  definirEstadoGraficoRotas('status-grafico-linhas', 'Carregando dados...');
+  definirEstadoGraficoRotas('status-grafico-horario', 'Carregando dados...');
+  definirEstadoGraficoRotas('status-grafico-barras', 'Carregando dados...');
+
+  fetch(`/api/graficos/rotas/${companhiaId}${queryJanela}`)
     .then(function (resposta) {
       if (!resposta.ok) {
         throw new Error('Erro HTTP: ' + resposta.status);

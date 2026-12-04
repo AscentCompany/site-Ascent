@@ -33,6 +33,7 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
     private final PreparedStatement insertAviao;
     private final PreparedStatement insertAeroporto;
     private final PreparedStatement updateAeroportoIcao;
+    private final PreparedStatement updateAeroportoIata;
     private final PreparedStatement insertVoo;
     private final PreparedStatement insertDirecao;
 
@@ -40,6 +41,7 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
     private final HashMap<String, Integer>  aviaoPorModelo     = new HashMap<>();
     private final HashMap<String, Integer>  aeroportoPorNome   = new HashMap<>();
     private final HashMap<Integer, Boolean> aeroportoTemIcao   = new HashMap<>();
+    private final HashMap<Integer, Boolean> aeroportoTemIata   = new HashMap<>();
 
     private final HashMap<Integer, Boolean> companhiasVistas = new HashMap<>();
     private final HashMap<String, Boolean>  avioesVistos     = new HashMap<>();
@@ -81,10 +83,12 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
                 "INSERT INTO aviao (numAssentos, modelo) VALUES (?,?)",
                 Statement.RETURN_GENERATED_KEYS);
         this.insertAeroporto = conexao.prepareStatement(
-                "INSERT INTO aeroporto (nomeAeroporto, municipio, uf, regiao, pais, icao) VALUES (?,?,?,?,?,?)",
+                "INSERT INTO aeroporto (nomeAeroporto, municipio, uf, regiao, pais, icao, iata) VALUES (?,?,?,?,?,?,?)",
                 Statement.RETURN_GENERATED_KEYS);
         this.updateAeroportoIcao = conexao.prepareStatement(
                 "UPDATE aeroporto SET icao = ? WHERE idAeroporto = ? AND (icao IS NULL OR icao = '')");
+        this.updateAeroportoIata = conexao.prepareStatement(
+                "UPDATE aeroporto SET iata = ? WHERE idAeroporto = ? AND (iata IS NULL OR iata = '')");
         this.insertVoo = conexao.prepareStatement(
                 "INSERT INTO voo (numVoo, tipoVoo, qtdPassageiros, fkCompanhia, fkAviao) VALUES (?,?,?,?,?)",
                 Statement.RETURN_GENERATED_KEYS);
@@ -283,6 +287,7 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
         aviaoPorModelo.clear();
         aeroportoPorNome.clear();
         aeroportoTemIcao.clear();
+        aeroportoTemIata.clear();
 
         try (Statement st = conexao.createStatement()) {
             try (ResultSet rs = st.executeQuery("SELECT codCompanhia, idCompanhia FROM companhia")) {
@@ -297,14 +302,16 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
                     if (modelo != null) aviaoPorModelo.put(modelo, rs.getInt(2));
                 }
             }
-            try (ResultSet rs = st.executeQuery("SELECT nomeAeroporto, idAeroporto, icao FROM aeroporto")) {
+            try (ResultSet rs = st.executeQuery("SELECT nomeAeroporto, idAeroporto, icao, iata FROM aeroporto")) {
                 while (rs.next()) {
                     String nome = rs.getString(1);
                     int idAero = rs.getInt(2);
                     String icao = rs.getString(3);
+                    String iata = rs.getString(4);
                     if (nome != null) {
                         aeroportoPorNome.put(nome, idAero);
                         aeroportoTemIcao.put(idAero, icao != null && !icao.isBlank());
+                        aeroportoTemIata.put(idAero, iata != null && !iata.isBlank());
                     }
                 }
             }
@@ -415,6 +422,7 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
 
         String nome = a.getNomeAeroporto();
         String icao = texto(a.getIcao(), "");
+        String iata = texto(a.getIata(), "");
         Integer id = aeroportoPorNome.get(nome);
         if (id != null) {
             if (!icao.isEmpty() && !Boolean.TRUE.equals(aeroportoTemIcao.get(id))) {
@@ -425,6 +433,16 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
                     aeroportoTemIcao.put(id, Boolean.TRUE);
                 } catch (SQLException e) {
                     throw new RuntimeException("Falha ao atualizar ICAO do aeroporto: " + e.getMessage(), e);
+                }
+            }
+            if (!iata.isEmpty() && !Boolean.TRUE.equals(aeroportoTemIata.get(id))) {
+                try {
+                    updateAeroportoIata.setString(1, iata);
+                    updateAeroportoIata.setInt(2, id);
+                    updateAeroportoIata.executeUpdate();
+                    aeroportoTemIata.put(id, Boolean.TRUE);
+                } catch (SQLException e) {
+                    throw new RuntimeException("Falha ao atualizar IATA do aeroporto: " + e.getMessage(), e);
                 }
             }
             aeroportosVistos.put(nome, Boolean.TRUE);
@@ -438,12 +456,14 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
             insertAeroporto.setString(4, texto(a.getRegiao(), ""));
             insertAeroporto.setString(5, texto(a.getPais(), "BRASIL"));
             insertAeroporto.setString(6, icao);
+            insertAeroporto.setString(7, iata);
             insertAeroporto.executeUpdate();
 
             Integer novo = chaveGerada(insertAeroporto);
             if (novo != null) {
                 aeroportoPorNome.put(nome, novo);
                 aeroportoTemIcao.put(novo, !icao.isEmpty());
+                aeroportoTemIata.put(novo, !iata.isEmpty());
                 aeroportosVistos.put(nome, Boolean.TRUE);
             }
             return novo;
@@ -471,6 +491,7 @@ public class ImportadorDados extends LeitorExcel.ConsumidorLinha {
         try { insertAviao.close(); }         catch (SQLException ignored) { }
         try { insertAeroporto.close(); }     catch (SQLException ignored) { }
         try { updateAeroportoIcao.close(); } catch (SQLException ignored) { }
+        try { updateAeroportoIata.close(); } catch (SQLException ignored) { }
         try { insertVoo.close(); }           catch (SQLException ignored) { }
         try { insertDirecao.close(); }   catch (SQLException ignored) { }
         try { conexao.close(); }         catch (SQLException ignored) { }
