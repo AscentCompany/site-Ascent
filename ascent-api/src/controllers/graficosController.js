@@ -38,10 +38,20 @@ function buscarInformativoRotas(req, res) {
                 ? (totalPassageiros / totalAssentos) * 100
                 : null;
 
-            let maiorOcupacao = rotas.slice().sort(function (a, b) {
+            let rotasRanking = [];
+            for (let i = 0; i < rotas.length; i++) {
+                if (rotas[i].quantidadeVoos >= 5) {
+                    rotasRanking.push(rotas[i]);
+                }
+            }
+            if (rotasRanking.length === 0) {
+                rotasRanking = rotas;
+            }
+
+            let maiorOcupacao = rotasRanking.slice().sort(function (a, b) {
                 return b.taxaOcupacao - a.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
-            let menorOcupacao = rotas.slice().sort(function (a, b) {
+            let menorOcupacao = rotasRanking.slice().sort(function (a, b) {
                 return a.taxaOcupacao - b.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
 
