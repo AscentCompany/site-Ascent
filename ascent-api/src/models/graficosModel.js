@@ -122,6 +122,14 @@ function obterMediasMensaisProcura(idCompanhia, anoReferencia) {
     ], { logResultados: false });
 }
 
+let CONDICAO_TURISTICO = `(
+    v.tipoVoo NOT IN (0, 4)
+    OR DAYOFWEEK(partida.dia) IN (1, 7)
+    OR (DAYOFWEEK(partida.dia) = 6 AND HOUR(partida.hora) >= 15)
+    OR HOUR(partida.hora) < 6
+    OR (MONTH(partida.dia) IN (1, 7, 12) AND HOUR(partida.hora) >= 18)
+)`;
+
 function obterDemandaMensalPorTipo(idCompanhia, anoReferencia) {
     let id = Number(idCompanhia);
     let ano = Number(anoReferencia);
@@ -132,8 +140,8 @@ function obterDemandaMensalPorTipo(idCompanhia, anoReferencia) {
     let sql = `
         SELECT
             MONTH(partida.dia) AS mes,
-            SUM(CASE WHEN v.tipoVoo = 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosComerciais,
-            SUM(CASE WHEN v.tipoVoo <> 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN 0 ELSE v.qtdPassageiros END) AS passageirosComerciais,
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
         FROM voo v
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
@@ -162,8 +170,8 @@ function obterDemandaHorarioPorTipo(idCompanhia, anoReferencia) {
     let sql = `
         SELECT
             FLOOR(HOUR(partida.hora) / 4) AS faixaHorario,
-            SUM(CASE WHEN v.tipoVoo = 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosComerciais,
-            SUM(CASE WHEN v.tipoVoo <> 0 THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN 0 ELSE v.qtdPassageiros END) AS passageirosComerciais,
+            SUM(CASE WHEN ${CONDICAO_TURISTICO} THEN v.qtdPassageiros ELSE 0 END) AS passageirosTuristicos
         FROM voo v
         STRAIGHT_JOIN aeroportoDirecao partida
             ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
