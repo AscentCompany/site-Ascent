@@ -31,6 +31,15 @@ public class AeroportoDao {
     }
 
     public Integer save(Aeroporto aeroporto) {
+        String icao = aeroporto.getIcao() != null ? aeroporto.getIcao().trim().toUpperCase() : "";
+        String iata = aeroporto.getIata() != null ? aeroporto.getIata().trim().toUpperCase() : "";
+        if (iata.isEmpty()) {
+            iata = ImportadorDados.resolverIata(
+                    icao, aeroporto.getNomeAeroporto(), aeroporto.getMunicipio(), aeroporto.getUf());
+        }
+        final String icaoFinal = icao;
+        final String iataFinal = iata;
+
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -41,8 +50,8 @@ public class AeroportoDao {
             ps.setString(3, aeroporto.getUf()            != null ? aeroporto.getUf()            : "");
             ps.setString(4, aeroporto.getRegiao()        != null ? aeroporto.getRegiao()        : "");
             ps.setString(5, aeroporto.getPais()          != null ? aeroporto.getPais()          : "BRASIL");
-            ps.setString(6, aeroporto.getIcao()          != null ? aeroporto.getIcao()          : "");
-            ps.setString(7, aeroporto.getIata()          != null ? aeroporto.getIata()          : "");
+            ps.setString(6, icaoFinal);
+            ps.setString(7, iataFinal);
             return ps;
         }, keyHolder);
 
