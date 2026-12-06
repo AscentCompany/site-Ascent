@@ -1,7 +1,7 @@
 let database = require("../../database/config");
 let http = require("http");
 let fs = require("fs");
-let { resolverJanela, montarFiltroData } = require("../utils/janelaAnalise");
+let { resolverJanela, montarFiltroData, CONDICAO_VOO_PASSAGEIROS } = require("../utils/janelaAnalise");
 
 
 function notificarAlertas(rotas, faixaOcupacao) {
@@ -182,7 +182,7 @@ function processarRegra(idRegra, idCompanhia) {
                 JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
                 JOIN aviao av ON av.idAviao = v.fkAviao
                 WHERE v.fkCompanhia = ? ${clausulaData}
-                  AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
+                  AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
                 GROUP BY ${exprOrigem}, ${exprDestino}
                 HAVING ocupacaoMedia < ?
                 ORDER BY ocupacaoMedia ASC;
@@ -329,7 +329,7 @@ function detalheAlerta(idAlerta, idCompanhia) {
             WHERE v.fkCompanhia = ?
               AND ${condOrigem.clausula}
               AND ${condDestino.clausula}
-              AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
+              AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
             GROUP BY YEAR(ad.dia) ORDER BY ano DESC LIMIT 10;
         `, [idCompanhia, ...condOrigem.params, ...condDestino.params]).then(function (historico) {
             return { alerta: al, historico: historico };

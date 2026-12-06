@@ -60,8 +60,11 @@ function montarFiltroData(colunaData, janelaInfo) {
     };
 }
 
+const CONDICAO_VOO_PASSAGEIROS = "v.qtdPassageiros > 0 AND (v.tipoVoo IS NULL OR v.tipoVoo <> 6)";
+
 module.exports = {
     JANELAS_VALIDAS,
+    CONDICAO_VOO_PASSAGEIROS,
     obterAnoAnteriorFechado,
     normalizarJanela,
     resolverJanela,

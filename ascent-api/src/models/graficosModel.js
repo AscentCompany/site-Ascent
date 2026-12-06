@@ -1,5 +1,5 @@
 var database = require("../../database/config");
-var { resolverJanela, montarFiltroData } = require("../utils/janelaAnalise");
+var { resolverJanela, montarFiltroData, CONDICAO_VOO_PASSAGEIROS } = require("../utils/janelaAnalise");
 
 function normalizarPeriodo(janelaOuAno) {
     if (janelaOuAno && typeof janelaOuAno === "object" && "codigo" in janelaOuAno) {
@@ -57,7 +57,7 @@ function obterInformativoRotas(idCompanhia, janelaOuAno) {
             STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
             WHERE partida.direcao = 'Partida'
               ${filtro.clausula}
-              AND v.qtdPassageiros IS NOT NULL
+              AND ${CONDICAO_VOO_PASSAGEIROS}
               AND av.numAssentos > 0
             GROUP BY partida.fkAeroporto, chegada.fkAeroporto
         ) agrupado
@@ -88,7 +88,7 @@ function obterPontosCapacidadeOcupacao(idCompanhia, janelaOuAno) {
         STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
         WHERE partida.direcao = 'Partida'
           ${filtro.clausula}
-          AND v.qtdPassageiros IS NOT NULL
+          AND ${CONDICAO_VOO_PASSAGEIROS}
           AND av.numAssentos > 0
         GROUP BY av.numAssentos, v.qtdPassageiros;
     `;
@@ -118,7 +118,7 @@ function obterMediasMensaisProcura(idCompanhia, janelaOuAno) {
         WHERE v.fkCompanhia = ?
           ${filtro.clausula}
           AND partida.dia IS NOT NULL
-          AND v.qtdPassageiros IS NOT NULL
+          AND ${CONDICAO_VOO_PASSAGEIROS}
           AND av.numAssentos > 0
         GROUP BY MONTH(partida.dia)
         ORDER BY mes;
@@ -155,7 +155,7 @@ function obterDemandaMensalPorTipo(idCompanhia, janelaOuAno) {
         WHERE v.fkCompanhia = ?
           ${filtro.clausula}
           AND partida.dia IS NOT NULL
-          AND v.qtdPassageiros IS NOT NULL
+          AND ${CONDICAO_VOO_PASSAGEIROS}
         GROUP BY MONTH(partida.dia)
         ORDER BY mes;
     `;
@@ -183,7 +183,7 @@ function obterDemandaHorarioPorTipo(idCompanhia, janelaOuAno) {
         WHERE v.fkCompanhia = ?
           ${filtro.clausula}
           AND partida.hora IS NOT NULL
-          AND v.qtdPassageiros IS NOT NULL
+          AND ${CONDICAO_VOO_PASSAGEIROS}
         GROUP BY FLOOR(HOUR(partida.hora) / 4)
         ORDER BY faixaHorario;
     `;
@@ -227,6 +227,7 @@ function obterDemandaPorRota(idCompanhia, janelaOuAno) {
                 ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
             WHERE v.fkCompanhia = ?
               ${filtro.clausula}
+              AND ${CONDICAO_VOO_PASSAGEIROS}
             GROUP BY partida.fkAeroporto, chegada.fkAeroporto
             ORDER BY quantidadeVoos DESC, totalPassageiros DESC
             LIMIT 9

@@ -15,6 +15,10 @@ router.get("/mes-maior-procura", cache(15), function (req, res) {
     kpiController.buscarDadosKpiMesMaiorProcura(req, res);
 });
 
+router.get("/mes-maior-procura/:idCompanhia", cache(15), function (req, res) {
+    kpiController.buscarDadosKpiMesMaiorProcura(req, res);
+});
+
 router.get("/ocupacao-media/:idCompanhia", cache(15), function (req, res) {
     kpiController.buscarDadosKpiOcupacaoMedia(req, res);
 });

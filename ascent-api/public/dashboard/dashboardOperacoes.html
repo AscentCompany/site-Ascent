@@ -71,10 +71,19 @@
     <section class="kpis">
       <article class="card kpi-card">
         <h2 id="kpi-titulo-mes-maior-procura">Mês com maior ocupação</h2>
-        <div class="kpi-card-main">
-          <div class="big" id="kpi-mes-maior-procura">--</div>
+        <div class="kpi-comparacao">
+          <div class="kpi-coluna">
+            <span class="kpi-coluna-titulo">Sua companhia</span>
+            <span class="kpi-coluna-nome" id="kpi-mes-nome-companhia">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-mes-taxa-companhia">--%</strong>
+          </div>
+          <div class="kpi-coluna kpi-coluna-direita">
+            <span class="kpi-coluna-titulo">Mercado</span>
+            <span class="kpi-coluna-nome" id="kpi-mes-nome-mercado">--</span>
+            <strong class="kpi-coluna-taxa" id="kpi-mes-taxa-mercado">--%</strong>
+          </div>
         </div>
-        <div class="sub" id="kpi-sub-mes-maior-procura">
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-mes-maior-procura">
           Carregando dados...
         </div>
       </article>
@@ -93,6 +102,9 @@
             <strong class="kpi-coluna-taxa" id="kpi-volume-mercado">--</strong>
           </div>
         </div>
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-volume-medio">
+          Carregando dados...
+        </div>
       </article>
 
       <article class="card kpi-card">
@@ -109,6 +121,9 @@
             <strong class="kpi-coluna-taxa positive" id="kpi-taxa-benchmark">--%</strong>
           </div>
         </div>
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-benchmark">
+          Carregando dados...
+        </div>
       </article>
 
       <article class="card kpi-card">
@@ -124,6 +139,9 @@
             <span class="kpi-coluna-nome" id="kpi-nome-ocupacao-mercado">Todas as companhias</span>
             <strong class="kpi-coluna-taxa" id="kpi-taxa-ocupacao-mercado">--%</strong>
           </div>
+        </div>
+        <div class="sub kpi-detalhe-rodape" id="kpi-sub-ocupacao-media">
+          Carregando dados...
         </div>
       </article>
     </section>
@@ -267,6 +285,43 @@
     return window.FiltroDashboard ? FiltroDashboard.obterQuery() : '';
   }
 
+  function formatarPercentualKpi(valor) {
+    if (valor === null || valor === undefined || isNaN(Number(valor))) {
+      return '--';
+    }
+    return Number(valor).toLocaleString('pt-BR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1
+    }) + '%';
+  }
+
+  function formatarFracaoNumeros(numerador, denominador) {
+    if (numerador === null || numerador === undefined || !denominador) {
+      return '--';
+    }
+    return `${Number(numerador).toLocaleString('pt-BR')} / ${Number(denominador).toLocaleString('pt-BR')}`;
+  }
+
+  function preencherRodapeComparativo(elementoDestino, numeroCompanhia, numeroMercado) {
+    if (!elementoDestino) return;
+    elementoDestino.textContent = '';
+
+    let textoComp = numeroCompanhia || '--';
+    let textoMerc = numeroMercado || '--';
+
+    let colComp = document.createElement('span');
+    colComp.className = 'kpi-rodape-coluna';
+    colComp.textContent = textoComp;
+    if (textoComp !== '--') colComp.title = textoComp;
+
+    let colMerc = document.createElement('span');
+    colMerc.className = 'kpi-rodape-coluna kpi-rodape-coluna-direita';
+    colMerc.textContent = textoMerc;
+    if (textoMerc !== '--') colMerc.title = textoMerc;
+
+    elementoDestino.append(colComp, colMerc);
+  }
+
   function carregarKpiBenchmark() {
     let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-benchmark');
@@ -274,6 +329,7 @@
     let elementoTaxaSuaCompanhia = document.getElementById('kpi-taxa-sua-companhia');
     let elementoNomeBenchmark = document.getElementById('kpi-nome-benchmark');
     let elementoTaxaBenchmark = document.getElementById('kpi-taxa-benchmark');
+    let elementoSub = document.getElementById('kpi-sub-benchmark');
 
     fetch(`/api/kpis/benchmark/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
@@ -293,8 +349,8 @@
             : 'Companhia com maior ocupação';
         }
 
-        let suaCompanhia = json.dados.suaCompanhia;
-        let benchmark = json.dados.benchmark;
+        let suaCompanhia = json.dados.suaCompanhia || {};
+        let benchmark = json.dados.benchmark || {};
 
         let nomeSuaCompanhia = suaCompanhia.nome || 'Sua companhia';
         let taxaSuaCompanhia = Number(suaCompanhia.taxaOcupacao) || 0;
@@ -302,6 +358,9 @@
 
         let nomeBenchmark = benchmark.nome || 'Sem dados';
         let taxaBenchmark = Number(benchmark.taxaOcupacao) || 0;
+
+        let numComp = formatarFracaoNumeros(suaCompanhia.totalPassageiros, suaCompanhia.totalAssentos);
+        let numBench = formatarFracaoNumeros(benchmark.totalPassageiros, benchmark.totalAssentos);
 
         elementoNomeSuaCompanhia.textContent = nomeSuaCompanhia;
         elementoNomeSuaCompanhia.title = nomeSuaCompanhia;
@@ -312,6 +371,8 @@
         elementoNomeBenchmark.title = nomeBenchmark;
         elementoTaxaBenchmark.textContent = `${taxaBenchmark}%`;
         elementoTaxaBenchmark.className = 'kpi-coluna-taxa positive';
+
+        preencherRodapeComparativo(elementoSub, numComp, numBench);
       })
       .catch(function (erro) {
         console.error('Erro ao carregar KPI de ocupação:', erro);
@@ -327,6 +388,8 @@
         elementoNomeBenchmark.title = '';
         elementoTaxaBenchmark.textContent = '--';
         elementoTaxaBenchmark.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, '--', '--');
       });
   }
 
@@ -335,6 +398,7 @@
     let elementoTitulo = document.getElementById('kpi-titulo-volume-medio');
     let elementoVolumeCompanhia = document.getElementById('kpi-volume-companhia');
     let elementoVolumeMercado = document.getElementById('kpi-volume-mercado');
+    let elementoSub = document.getElementById('kpi-sub-volume-medio');
 
     fetch(`/api/kpis/volume-medio/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
@@ -358,11 +422,18 @@
         let mediaCompanhia = Number(json.dados.mediaCompanhia) || 0;
         let classeCompanhia = mediaCompanhia >= mediaMercado ? 'positive' : 'negative';
 
-        elementoVolumeCompanhia.textContent = mediaCompanhia;
+        let comp = json.dados.suaCompanhia || {};
+        let merc = json.dados.mercado || {};
+        let numComp = formatarFracaoNumeros(comp.totalPassageiros, comp.totalVoos);
+        let numMerc = formatarFracaoNumeros(merc.totalPassageiros, merc.totalVoos);
+
+        elementoVolumeCompanhia.textContent = mediaCompanhia.toLocaleString('pt-BR');
         elementoVolumeCompanhia.className = `kpi-coluna-taxa ${classeCompanhia}`;
 
-        elementoVolumeMercado.textContent = mediaMercado;
+        elementoVolumeMercado.textContent = mediaMercado.toLocaleString('pt-BR');
         elementoVolumeMercado.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, numComp, numMerc);
       })
       .catch(function (erro) {
         console.error('Erro ao carregar KPI de volume médio:', erro);
@@ -374,37 +445,21 @@
 
         elementoVolumeMercado.textContent = '--';
         elementoVolumeMercado.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, '--', '--');
       });
   }
 
-  function preencherVariacaoPp(elementoDestino, diferenca, textoComparacao, adicionarSeparador) {
-    if (adicionarSeparador) {
-      elementoDestino.append(' · ');
-    }
-
-    if (diferenca === null || diferenca === undefined || isNaN(Number(diferenca))) {
-      elementoDestino.append(`-- ${textoComparacao}`);
-      return;
-    }
-
-    let valor = Number(diferenca);
-    let seta = valor >= 0 ? '▲' : '▼';
-    let classe = valor >= 0 ? 'positive' : 'negative';
-    let valorFormatado = Math.abs(valor).toFixed(1).replace('.', ',');
-
-    let tagStrong = document.createElement('strong');
-    tagStrong.className = classe;
-    tagStrong.textContent = `${seta} ${valorFormatado} p.p.`;
-
-    elementoDestino.append(tagStrong, ` ${textoComparacao}`);
-  }
-
   function carregarKpiMesMaiorProcura() {
+    let companhiaId = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
     let elementoTitulo = document.getElementById('kpi-titulo-mes-maior-procura');
-    let elementoMes = document.getElementById('kpi-mes-maior-procura');
+    let elNomeComp = document.getElementById('kpi-mes-nome-companhia');
+    let elTaxaComp = document.getElementById('kpi-mes-taxa-companhia');
+    let elNomeMerc = document.getElementById('kpi-mes-nome-mercado');
+    let elTaxaMerc = document.getElementById('kpi-mes-taxa-mercado');
     let elementoSub = document.getElementById('kpi-sub-mes-maior-procura');
 
-    fetch(`/api/kpis/mes-maior-procura${obterQueryJanela()}`)
+    fetch(`/api/kpis/mes-maior-procura/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
         if (!resposta.ok) {
           throw new Error('Erro HTTP: ' + resposta.status);
@@ -416,25 +471,55 @@
           throw new Error('Resposta inválida da API');
         }
 
+        let periodoRotulo = json.dados.anoReferencia || json.dados.anoAnalisado;
         if (elementoTitulo) {
-          elementoTitulo.textContent = json.dados.anoAnalisado
-            ? `Mês com maior ocupação (${json.dados.anoAnalisado})`
+          elementoTitulo.textContent = periodoRotulo
+            ? `Mês com maior ocupação (${periodoRotulo})`
             : 'Mês com maior ocupação';
         }
 
-        elementoMes.textContent = json.dados.mesNome || 'Sem dados';
-        elementoSub.textContent = '';
+        let comp = json.dados.suaCompanhia || {};
+        let merc = json.dados.mercado || {};
 
-        preencherVariacaoPp(elementoSub, json.dados.vsMedia, 'vs média', false);
-        preencherVariacaoPp(elementoSub, json.dados.vsAnoAnterior, 'vs ano ant.', true);
+        let numComp = comp.mesNome ? formatarFracaoNumeros(comp.totalPassageiros, comp.totalAssentos) : '--';
+        let numMerc = merc.mesNome ? formatarFracaoNumeros(merc.totalPassageiros, merc.totalAssentos) : '--';
+
+        elNomeComp.textContent = comp.mesNome || 'Sem dados';
+        elNomeComp.title = comp.mesNome || '';
+
+        elNomeMerc.textContent = merc.mesNome || 'Sem dados';
+        elNomeMerc.title = merc.mesNome || '';
+
+        let temComp = comp.taxaOcupacao !== null && comp.taxaOcupacao !== undefined;
+        let temMerc = merc.taxaOcupacao !== null && merc.taxaOcupacao !== undefined;
+        let classeComp = temComp && temMerc
+          ? (Number(comp.taxaOcupacao) >= Number(merc.taxaOcupacao) ? 'positive' : 'negative')
+          : '';
+
+        elTaxaComp.textContent = formatarPercentualKpi(comp.taxaOcupacao);
+        elTaxaComp.className = classeComp ? `kpi-coluna-taxa ${classeComp}` : 'kpi-coluna-taxa';
+
+        elTaxaMerc.textContent = formatarPercentualKpi(merc.taxaOcupacao);
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, numComp, numMerc);
       })
       .catch(function (erro) {
         console.error('Erro ao carregar KPI de mês com maior procura:', erro);
         if (elementoTitulo) {
           elementoTitulo.textContent = 'Mês com maior ocupação';
         }
-        elementoMes.textContent = '--';
-        elementoSub.textContent = 'Não foi possível carregar os dados.';
+        elNomeComp.textContent = '--';
+        elNomeComp.title = '';
+        elTaxaComp.textContent = '--';
+        elTaxaComp.className = 'kpi-coluna-taxa';
+
+        elNomeMerc.textContent = '--';
+        elNomeMerc.title = '';
+        elTaxaMerc.textContent = '--';
+        elTaxaMerc.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, '--', '--');
       });
   }
 
@@ -445,6 +530,7 @@
     let elementoTaxaCompanhia = document.getElementById('kpi-taxa-ocupacao-companhia');
     let elementoNomeMercado = document.getElementById('kpi-nome-ocupacao-mercado');
     let elementoTaxaMercado = document.getElementById('kpi-taxa-ocupacao-mercado');
+    let elementoSub = document.getElementById('kpi-sub-ocupacao-media');
 
     fetch(`/api/kpis/ocupacao-media/${companhiaId}${obterQueryJanela()}`)
       .then(function (resposta) {
@@ -464,8 +550,8 @@
             : 'Taxa de ocupação média';
         }
 
-        let suaCompanhia = json.dados.suaCompanhia;
-        let mercado = json.dados.mercado;
+        let suaCompanhia = json.dados.suaCompanhia || {};
+        let mercado = json.dados.mercado || {};
 
         let nomeCompanhia = suaCompanhia.nome || 'Sua companhia';
         let taxaCompanhia = Number(suaCompanhia.taxaOcupacao) || 0;
@@ -474,6 +560,9 @@
         let taxaMercado = Number(mercado.taxaOcupacao) || 0;
 
         let classeCompanhia = taxaCompanhia < taxaMercado ? 'negative' : 'positive';
+
+        let numComp = formatarFracaoNumeros(suaCompanhia.totalPassageiros, suaCompanhia.totalAssentos);
+        let numMerc = formatarFracaoNumeros(mercado.totalPassageiros, mercado.totalAssentos);
 
         elementoNomeCompanhia.textContent = nomeCompanhia;
         elementoNomeCompanhia.title = nomeCompanhia;
@@ -484,6 +573,8 @@
         elementoNomeMercado.title = nomeMercado;
         elementoTaxaMercado.textContent = `${taxaMercado}%`;
         elementoTaxaMercado.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, numComp, numMerc);
       })
       .catch(function (erro) {
         console.error('Erro ao carregar KPI de ocupação média:', erro);
@@ -499,6 +590,8 @@
         elementoNomeMercado.title = '';
         elementoTaxaMercado.textContent = '--';
         elementoTaxaMercado.className = 'kpi-coluna-taxa';
+
+        preencherRodapeComparativo(elementoSub, '--', '--');
       });
   }
 
@@ -533,7 +626,7 @@
     }
 
     document.addEventListener('click', function (evento) {
-      let alvo = evento.target.closest('.kpi-coluna-nome[title], .linha-rota > span:first-child[title]');
+      let alvo = evento.target.closest('.kpi-coluna-nome[title], .kpi-rodape-coluna[title], .linha-rota > span:first-child[title]');
       if (!alvo || !alvo.getAttribute('title')) {
         fecharBalao();
         return;
