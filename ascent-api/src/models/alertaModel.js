@@ -31,6 +31,7 @@ function notificarAlertas(rotas, faixaOcupacao) {
         };
 
         let req = http.request(options, function (res) {
+            res.resume();
             console.log(`Notificação enviada para rota ${rt.origemIata} → ${rt.destinoIata}: status ${res.statusCode}`);
         });
 
@@ -174,19 +175,24 @@ function processarRegra(idRegra, idCompanhia) {
             return database.executar(`
                 SELECT ${exprOrigem} AS origemIata,
                        ${exprDestino} AS destinoIata,
-                       ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
-                FROM voo v
-                JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao IN ('Partida', 'ORIGEM')
-                JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao IN ('Destino', 'DESTINO')
-                JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
-                JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
-                JOIN aviao av ON av.idAviao = v.fkAviao
-                WHERE v.fkCompanhia = ? ${clausulaData}
-                  AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
-                GROUP BY ${exprOrigem}, ${exprDestino}
-                HAVING ocupacaoMedia < ?
-                ORDER BY ocupacaoMedia ASC;
-            `, [idCompanhia, ...paramsData, Number(r.faixaOcupacao)]).then(function (rotas) {
+                       agrupado.ocupacaoMedia
+                FROM (
+                    SELECT ad.fkAeroporto AS idOrigem,
+                           ad3.fkAeroporto AS idDestino,
+                           ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
+                    FROM voo v
+                    STRAIGHT_JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
+                    STRAIGHT_JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao = 'Destino'
+                    STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                    WHERE v.fkCompanhia = ? ${clausulaData}
+                      AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
+                    GROUP BY ad.fkAeroporto, ad3.fkAeroporto
+                    HAVING ocupacaoMedia < ?
+                ) agrupado
+                JOIN aeroporto ao  ON ao.idAeroporto = agrupado.idOrigem
+                JOIN aeroporto ad2 ON ad2.idAeroporto = agrupado.idDestino
+                ORDER BY agrupado.ocupacaoMedia ASC;
+            `, [idCompanhia, ...paramsData, Number(r.faixaOcupacao)], { logResultados: false }).then(function (rotas) {
 
                 return database.executar(`DELETE FROM alerta WHERE fkRegraAlerta = ${idRegra};`)
                     .then(function () {

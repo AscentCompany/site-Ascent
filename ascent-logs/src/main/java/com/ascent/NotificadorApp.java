@@ -17,7 +17,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.Properties;
+import java.util.concurrent.Executors;
 
 public class NotificadorApp {
 
@@ -25,6 +27,11 @@ public class NotificadorApp {
     private static final String SLACK_WEBHOOK_CADASTRO_URL = System.getenv("SLACK_WEBHOOK_CADASTRO_URL");
     private static final String EMAIL_REMETENTE = System.getenv("EMAIL_REMETENTE");
     private static final String SENHA_APP = System.getenv("SENHA_APP");
+
+    private static final Gson GSON = new Gson();
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
 
     public static void main(String[] args) throws Exception {
 
@@ -40,7 +47,7 @@ public class NotificadorApp {
 
         server.createContext("/enviar-alerta-slack", new AlertaCadastroHandler());
 
-        server.setExecutor(null);
+        server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
         System.out.println("Central de Notificações rodando na porta 8080!");
     }
@@ -58,7 +65,7 @@ public class NotificadorApp {
             if ("POST".equals(exchange.getRequestMethod())) {
                 try {
                     InputStreamReader isr = new InputStreamReader(exchange.getRequestBody(), "utf-8");
-                    JsonObject dados = new Gson().fromJson(isr, JsonObject.class);
+                    JsonObject dados = GSON.fromJson(isr, JsonObject.class);
 
                     String mensagem = dados.get("mensagem").getAsString();
                     boolean enviarSlack = dados.has("enviarSlack") && dados.get("enviarSlack").getAsBoolean();
@@ -101,7 +108,7 @@ public class NotificadorApp {
             if ("POST".equals(exchange.getRequestMethod())) {
                 try {
                     InputStreamReader isr = new InputStreamReader(exchange.getRequestBody(), "utf-8");
-                    JsonObject dados = new Gson().fromJson(isr, JsonObject.class);
+                    JsonObject dados = GSON.fromJson(isr, JsonObject.class);
 
                     String nome = dados.has("nomeServer") ? dados.get("nomeServer").getAsString() : "Indisponível";
                     String email = dados.has("emailServer") ? dados.get("emailServer").getAsString() : "Indisponível";
@@ -130,12 +137,34 @@ public class NotificadorApp {
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(urlWebhook))
+                .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
                 .build();
 
-        HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
-        System.out.println("Notificação disparada para o Slack!");
+        for (int tentativa = 1; tentativa <= 3; tentativa++) {
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            int status = response.statusCode();
+
+            if (status >= 200 && status < 300) {
+                System.out.println("Notificação disparada para o Slack! (status " + status + ")");
+                return;
+            }
+
+            if (status == 429 && tentativa < 3) {
+                String retryAfter = response.headers().firstValue("Retry-After").orElse("1");
+                long segundos = 1;
+                try {
+                    segundos = Math.max(1, Long.parseLong(retryAfter.trim()));
+                } catch (NumberFormatException ignored) {
+                }
+                System.out.println("Rate limit do Slack (429). Tentando novamente em " + segundos + "s...");
+                Thread.sleep(segundos * 1000L);
+                continue;
+            }
+
+            throw new IOException("Erro ao enviar para o Slack: status " + status + " - " + response.body());
+        }
     }
 
     private static void enviarParaEmail(String destinatario, String mensagemTexto) throws Exception {
