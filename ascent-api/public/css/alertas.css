@@ -662,7 +662,7 @@ body.menu-fechado .config-main { margin-left: 0; }
 .regras-thead,
 .regra-linha {
   display: grid;
-  grid-template-columns: 1fr 100px 90px 120px;
+  grid-template-columns: 1fr 130px 100px 90px 120px;
   gap: 12px;
   align-items: center;
   padding: 10px 18px;
@@ -695,6 +695,7 @@ body.menu-fechado .config-main { margin-left: 0; }
   font-weight: 700;
   color: var(--al-text);
 }
+.regra-escopo,
 .regra-janela {
   font-size: 12px;
   color: var(--al-muted);
@@ -826,6 +827,32 @@ body.menu-fechado .config-main { margin-left: 0; }
   border-color: var(--al-yellow);
   background: #fffbeb;
   color: var(--al-yellow);
+}
+
+.escopo-opcoes {
+  display: flex;
+  gap: 10px;
+}
+.escopo-opcao {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1.5px solid var(--al-border);
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--al-muted);
+  transition: all .15s;
+  user-select: none;
+}
+.escopo-opcao.selecionada {
+  border-color: var(--al-orange);
+  background: #fff7f0;
+  color: var(--al-orange);
 }
 
 .janela-opcoes {
@@ -1025,6 +1052,7 @@ body.menu-fechado .config-main { margin-left: 0; }
   }
 
   .regra-desc,
+  .regra-escopo,
   .regra-janela {
     grid-column: 1 / -1;
     min-width: 0;

@@ -1,6 +1,10 @@
 let idCompanhia = Number(sessionStorage.COMPANHIA_USUARIO) || 1;
 
 
+function escopoTexto(escopo) {
+  return escopo === "base" ? "Toda a base" : "Minha companhia";
+}
+
 function janelaTexto(janela, inicio, fim) {
   if (janela === "personalizado" && inicio && fim) {
     const meses = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
@@ -87,7 +91,7 @@ function carregarPainel() {
         html += '<div class="painel-item' + (!a.lida ? " nao-lida" : "") + '" onclick="abrirModal(' + a.idAlerta + ')">';
         html += '<span class="painel-sev">' + (a.severidade === "critico" ? "🔴" : "🟡") + '</span>';
         html += '<div class="painel-info"><div class="painel-rota">' + renderizarRotaAlerta(a) + '</div>';
-        html += '<div class="painel-ocup">' + Number(a.ocupacaoMedia).toFixed(1) + '% de ocupação média</div></div>';
+        html += '<div class="painel-ocup">' + Number(a.ocupacaoMedia).toFixed(1) + '% de ocupação média' + (a.escopo === "base" ? ' · Toda a base' : '') + '</div></div>';
         html += '<span class="painel-seta">›</span></div>';
       }
       lista.innerHTML = html;
@@ -135,6 +139,7 @@ function abrirModal(idAlerta) {
       html += '<div class="modal-meta-item"><label>Ocupação média da rota</label><span class="' + al.severidade + '">' + Number(al.ocupacaoMedia).toFixed(1) + '%</span></div>';
       html += '<div class="modal-meta-item"><label>Alerta dispara quando</label><span>ocupação abaixo de ' + Number(al.faixaOcupacao).toFixed(0) + '%</span></div>';
       html += '<div class="modal-meta-item"><label>Período analisado</label><span>' + janelaTexto(al.janelaAnalise, al.janelaInicio, al.janelaFim) + '</span></div>';
+      html += '<div class="modal-meta-item"><label>Escopo analisado</label><span>' + escopoTexto(al.escopo) + '</span></div>';
       html += '</div>';
 
       if (hist.length) html += '<div class="modal-historico"><h4>Ocupação média por ano</h4>' + barras + '</div>';

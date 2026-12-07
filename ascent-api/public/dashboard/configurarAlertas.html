@@ -64,6 +64,7 @@
       <div class="regras-tabela">
         <div class="regras-thead">
           <span>Regra</span>
+          <span>Escopo</span>
           <span>Janela</span>
           <span>Status</span>
           <span style="text-align:right;">Ações</span>
@@ -103,6 +104,19 @@
               <input type="radio" name="severidade"> 🟡 Atenção
             </label>
           </div>
+        </div>
+
+        <div class="form-grupo">
+          <label>Escopo dos dados</label>
+          <div class="escopo-opcoes">
+            <label class="escopo-opcao" id="escopo-companhia" onclick="selecionarEscopo('companhia')">
+              Minha companhia
+            </label>
+            <label class="escopo-opcao" id="escopo-base" onclick="selecionarEscopo('base')">
+              Toda a base
+            </label>
+          </div>
+          <small style="color:#718096;font-size:11px;margin-top:4px;display:block;">Escolha se o alerta analisa apenas voos da sua companhia ou de toda a base</small>
         </div>
 
         <div class="form-grupo">
@@ -147,10 +161,15 @@
   let idUsuario = Number(sessionStorage.ID_USUARIO) || 1;
   let editandoId = null;
   let sevAtiva = "";
+  let escopoAtivo = "companhia";
   let janelaAtiva = "";
 
   document.getElementById("nome-usuario").innerHTML = sessionStorage.NOME_USUARIO || "Usuário";
   if (window.innerWidth <= 900) document.body.classList.add("menu-fechado");
+
+  function escopoTexto(escopo) {
+    return escopo === "base" ? "Toda a base" : "Minha companhia";
+  }
 
   function janelaTexto(janela, inicio, fim) {
     if (janela === "personalizado" && inicio && fim) {
@@ -164,6 +183,12 @@
     sevAtiva = val;
     document.getElementById("sev-critico").classList.toggle("selecionada", val === "critico");
     document.getElementById("sev-atencao").classList.toggle("selecionada", val === "atencao");
+  }
+
+  function selecionarEscopo(val) {
+    escopoAtivo = val === "base" ? "base" : "companhia";
+    document.getElementById("escopo-companhia").classList.toggle("selecionada", escopoAtivo === "companhia");
+    document.getElementById("escopo-base").classList.toggle("selecionada", escopoAtivo === "base");
   }
 
   function selecionarJanela(val) {
@@ -182,6 +207,7 @@
     document.getElementById("msg-erro").innerHTML = "";
 
     selecionarSev(regra ? regra.severidade : "");
+    selecionarEscopo(regra && regra.escopo ? regra.escopo : "companhia");
     selecionarJanela(regra && regra.janelaAnalise !== "personalizado" ? regra.janelaAnalise : "");
 
     document.getElementById("modal-overlay").style.display = "flex";
@@ -212,7 +238,7 @@
     fetch(url, {
       method: method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ faixaOcupacao: faixa, severidade: sevAtiva, janelaAnalise: janelaAtiva, janelaInicio: null, janelaFim: null, ativo: ativo ? 1 : 0, idCompanhia: idCompanhia, idUsuario: idUsuario })
+      body: JSON.stringify({ faixaOcupacao: faixa, severidade: sevAtiva, escopo: escopoAtivo, janelaAnalise: janelaAtiva, janelaInicio: null, janelaFim: null, ativo: ativo ? 1 : 0, idCompanhia: idCompanhia, idUsuario: idUsuario })
     })
     .then(r => r.status === 409 ? r.json().then(d => { mostrarErro(d.mensagem); throw new Error("dup"); }) : r.json())
     .then(() => { fecharModal(); carregarRegras(); })
@@ -240,6 +266,7 @@
           const r = regras[i];
           html += '<div class="regra-linha">';
           html += '<div class="regra-desc">' + (r.severidade === "critico" ? "🔴" : "🟡") + ' Ocupação abaixo de ' + Number(r.faixaOcupacao).toFixed(0) + '%</div>';
+          html += '<div class="regra-escopo">' + escopoTexto(r.escopo) + '</div>';
           html += '<div class="regra-janela">' + janelaTexto(r.janelaAnalise, r.janelaInicio, r.janelaFim) + '</div>';
           html += '<span class="status-pill ' + (r.ativo ? "ativo" : "inativo") + '">' + (r.ativo ? "● Ativa" : "○ Inativa") + '</span>';
           html += '<div class="regra-acoes">';

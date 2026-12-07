@@ -93,6 +93,10 @@
 
   if (window.innerWidth <= 900) document.body.classList.add("menu-fechado");
 
+  function escopoTexto(escopo) {
+    return escopo === "base" ? "Toda a base" : "Minha companhia";
+  }
+
   function janelaTexto(janela, inicio, fim) {
     if (janela === "personalizado" && inicio && fim) {
       const meses = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
@@ -201,6 +205,7 @@
         html += '<div class="modal-meta-item"><label>Ocupação média da rota</label><span class="' + al.severidade + '">' + Number(al.ocupacaoMedia).toFixed(1) + '%</span></div>';
         html += '<div class="modal-meta-item"><label>Alerta dispara quando</label><span>ocupação abaixo de ' + Number(al.faixaOcupacao).toFixed(0) + '%</span></div>';
         html += '<div class="modal-meta-item"><label>Período analisado</label><span>' + janelaTexto(al.janelaAnalise, al.janelaInicio, al.janelaFim) + '</span></div>';
+        html += '<div class="modal-meta-item"><label>Escopo analisado</label><span>' + escopoTexto(al.escopo) + '</span></div>';
         html += '</div>';
 
         if (hist.length) html += '<div class="modal-historico"><h4>Ocupação média por ano</h4>' + barras + '</div>';

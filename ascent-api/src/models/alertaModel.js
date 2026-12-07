@@ -4,16 +4,17 @@ let fs = require("fs");
 let { resolverJanela, montarFiltroData, CONDICAO_VOO_PASSAGEIROS } = require("../utils/janelaAnalise");
 
 
-function notificarAlertas(rotas, faixaOcupacao) {
+function notificarAlertas(rotas, faixaOcupacao, escopo) {
     // Dentro do Docker o notificador atende pelo nome do container/serviço;
     // fora do Docker (desenvolvimento) usamos localhost.
     let NOTIFICADOR_URL = process.env.NOTIFICADOR_URL
         || (fs.existsSync("/.dockerenv") ? "http://ascent-logs:8080" : "http://localhost:8080");
+    let tagEscopo = escopo === "base" ? " (Toda a base)" : "";
 
     rotas.forEach(function (rt) {
         let icone = rt.severidade === "critico" ? "🔴" : "🟡";
         let nivel = rt.severidade === "critico" ? "CRÍTICO" : "ATENÇÃO";
-        let mensagem = `${icone} [${nivel}] Alerta Ascent: Rota ${rt.origemIata} → ${rt.destinoIata} com ${rt.ocupacaoMedia}% de ocupação (abaixo de ${faixaOcupacao}%)`;
+        let mensagem = `${icone} [${nivel}] Alerta Ascent${tagEscopo}: Rota ${rt.origemIata} → ${rt.destinoIata} com ${rt.ocupacaoMedia}% de ocupação (abaixo de ${faixaOcupacao}%)`;
 
         let payload = JSON.stringify({
             mensagem: mensagem,
@@ -47,7 +48,7 @@ function notificarAlertas(rotas, faixaOcupacao) {
 
 function listarRegras(idCompanhia) {
     return database.executar(`
-        SELECT idRegraAlerta, faixaOcupacao, severidade,
+        SELECT idRegraAlerta, faixaOcupacao, severidade, escopo,
                janelaAnalise, janelaInicio, janelaFim, ativo, dataCriacao
         FROM regraAlerta
         WHERE fkCompanhia = ${idCompanhia}
@@ -56,7 +57,7 @@ function listarRegras(idCompanhia) {
 }
 
 
-function checarDuplicata(faixaOcupacao, janelaAnalise, janelaInicio, janelaFim, idCompanhia, excluirId) {
+function checarDuplicata(faixaOcupacao, escopo, janelaAnalise, janelaInicio, janelaFim, idCompanhia, excluirId) {
     let filtroId = excluirId ? `AND idRegraAlerta != ${excluirId}` : "";
     let filtroInicio = janelaInicio ? `janelaInicio = '${janelaInicio}'` : 'janelaInicio IS NULL';
     let filtroFim = janelaFim ? `janelaFim = '${janelaFim}'` : 'janelaFim IS NULL';
@@ -64,6 +65,7 @@ function checarDuplicata(faixaOcupacao, janelaAnalise, janelaInicio, janelaFim, 
     return database.executar(`
         SELECT idRegraAlerta FROM regraAlerta
         WHERE faixaOcupacao = ${faixaOcupacao}
+          AND escopo = '${escopo}'
           AND janelaAnalise = '${janelaAnalise}'
           AND fkCompanhia = ${idCompanhia}
           AND ${filtroInicio} AND ${filtroFim}
@@ -72,8 +74,8 @@ function checarDuplicata(faixaOcupacao, janelaAnalise, janelaInicio, janelaFim, 
     `);
 }
 
-function criarRegra(faixaOcupacao, severidade, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia, idUsuario) {
-    return checarDuplicata(faixaOcupacao, janelaAnalise, janelaInicio, janelaFim, idCompanhia, null)
+function criarRegra(faixaOcupacao, severidade, escopo, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia, idUsuario) {
+    return checarDuplicata(faixaOcupacao, escopo, janelaAnalise, janelaInicio, janelaFim, idCompanhia, null)
         .then(function (dup) {
 
             if (dup.length > 0) return Promise.reject({ duplicata: true, mensagem: "Já existe uma regra com essa configuração." });
@@ -82,15 +84,15 @@ function criarRegra(faixaOcupacao, severidade, janelaAnalise, janelaInicio, jane
             let fim = janelaFim ? `'${janelaFim}'` : 'NULL';
 
             return database.executar(`
-                INSERT INTO regraAlerta (faixaOcupacao, severidade, janelaAnalise, janelaInicio, janelaFim, ativo, fkCompanhia, fkUsuarioCriador)
-                VALUES (${faixaOcupacao}, '${severidade}', '${janelaAnalise}', ${ini}, ${fim}, ${ativo ? 1 : 0}, ${idCompanhia}, ${idUsuario});
+                INSERT INTO regraAlerta (faixaOcupacao, severidade, escopo, janelaAnalise, janelaInicio, janelaFim, ativo, fkCompanhia, fkUsuarioCriador)
+                VALUES (${faixaOcupacao}, '${severidade}', '${escopo}', '${janelaAnalise}', ${ini}, ${fim}, ${ativo ? 1 : 0}, ${idCompanhia}, ${idUsuario});
             `);
         });
 }
 
 
-function editarRegra(idRegra, faixaOcupacao, severidade, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia) {
-    return checarDuplicata(faixaOcupacao, janelaAnalise, janelaInicio, janelaFim, idCompanhia, idRegra)
+function editarRegra(idRegra, faixaOcupacao, severidade, escopo, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia) {
+    return checarDuplicata(faixaOcupacao, escopo, janelaAnalise, janelaInicio, janelaFim, idCompanhia, idRegra)
         .then(function (dup) {
             if (dup.length > 0) return Promise.reject({ duplicata: true, mensagem: "Já existe uma regra com essa configuração." });
 
@@ -99,7 +101,7 @@ function editarRegra(idRegra, faixaOcupacao, severidade, janelaAnalise, janelaIn
 
             return database.executar(`
                 UPDATE regraAlerta SET
-                    faixaOcupacao = ${faixaOcupacao}, severidade = '${severidade}',
+                    faixaOcupacao = ${faixaOcupacao}, severidade = '${severidade}', escopo = '${escopo}',
                     janelaAnalise = '${janelaAnalise}', janelaInicio = ${ini}, janelaFim = ${fim},
                     ativo = ${ativo ? 1 : 0}
                 WHERE idRegraAlerta = ${idRegra} AND fkCompanhia = ${idCompanhia};
@@ -124,7 +126,7 @@ function inserirAlertas(rotas, r, idRegra, idCompanhia) {
         .then(function () {
             notificarAlertas(rotas.map(function (rt) {
                 return { origemIata: rt.origemIata, destinoIata: rt.destinoIata, ocupacaoMedia: rt.ocupacaoMedia, severidade: r.severidade };
-            }), r.faixaOcupacao);
+            }), r.faixaOcupacao, r.escopo);
         });
 }
 
@@ -171,39 +173,74 @@ function processarRegra(idRegra, idCompanhia) {
 
             let exprOrigem = expressaoCodigoAeroporto("ao");
             let exprDestino = expressaoCodigoAeroporto("ad2");
+            let escopoRegra = r.escopo === "base" ? "base" : "companhia";
+            let sqlRotas = "";
+            let paramsRotas = [];
 
-            return database.executar(`
-                SELECT ${exprOrigem} AS origemIata,
-                       ${exprDestino} AS destinoIata,
-                       agrupado.ocupacaoMedia
-                FROM (
-                    SELECT ad.fkAeroporto AS idOrigem,
-                           ad3.fkAeroporto AS idDestino,
-                           ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
-                    FROM voo v
-                    STRAIGHT_JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-                    STRAIGHT_JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao = 'Destino'
-                    STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-                    WHERE v.fkCompanhia = ? ${clausulaData}
-                      AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
-                    GROUP BY ad.fkAeroporto, ad3.fkAeroporto
-                    HAVING ocupacaoMedia < ?
-                ) agrupado
-                JOIN aeroporto ao  ON ao.idAeroporto = agrupado.idOrigem
-                JOIN aeroporto ad2 ON ad2.idAeroporto = agrupado.idDestino
-                ORDER BY agrupado.ocupacaoMedia ASC;
-            `, [idCompanhia, ...paramsData, Number(r.faixaOcupacao)], { logResultados: false }).then(function (rotas) {
+            if (escopoRegra === "base") {
+                sqlRotas = `
+                    SELECT ${exprOrigem} AS origemIata,
+                           ${exprDestino} AS destinoIata,
+                           agrupado.ocupacaoMedia
+                    FROM (
+                        SELECT ad.fkAeroporto AS idOrigem,
+                               ad3.fkAeroporto AS idDestino,
+                               ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
+                        FROM aeroportoDirecao ad
+                        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+                        STRAIGHT_JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao = 'Destino'
+                        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                        WHERE ad.direcao = 'Partida' ${clausulaData}
+                          AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
+                        GROUP BY ad.fkAeroporto, ad3.fkAeroporto
+                        HAVING ocupacaoMedia < ?
+                    ) agrupado
+                    JOIN aeroporto ao  ON ao.idAeroporto = agrupado.idOrigem
+                    JOIN aeroporto ad2 ON ad2.idAeroporto = agrupado.idDestino
+                    ORDER BY agrupado.ocupacaoMedia ASC;
+                `;
+                paramsRotas = [...paramsData, Number(r.faixaOcupacao)];
+            } else {
+                sqlRotas = `
+                    SELECT ${exprOrigem} AS origemIata,
+                           ${exprDestino} AS destinoIata,
+                           agrupado.ocupacaoMedia
+                    FROM (
+                        SELECT ad.fkAeroporto AS idOrigem,
+                               ad3.fkAeroporto AS idDestino,
+                               ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
+                        FROM voo v
+                        STRAIGHT_JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
+                        STRAIGHT_JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao = 'Destino'
+                        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                        WHERE v.fkCompanhia = ? ${clausulaData}
+                          AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
+                        GROUP BY ad.fkAeroporto, ad3.fkAeroporto
+                        HAVING ocupacaoMedia < ?
+                    ) agrupado
+                    JOIN aeroporto ao  ON ao.idAeroporto = agrupado.idOrigem
+                    JOIN aeroporto ad2 ON ad2.idAeroporto = agrupado.idDestino
+                    ORDER BY agrupado.ocupacaoMedia ASC;
+                `;
+                paramsRotas = [idCompanhia, ...paramsData, Number(r.faixaOcupacao)];
+            }
+
+            return database.executar(sqlRotas, paramsRotas, { logResultados: false }).then(function (rotas) {
 
                 return database.executar(`DELETE FROM alerta WHERE fkRegraAlerta = ${idRegra};`)
                     .then(function () {
                         if (!rotas.length) return;
 
-                        // se a regra é de atenção, remove rotas que já estão como crítico no banco
+                        // se a regra é de atenção, remove rotas que já estão como crítico no banco (no mesmo escopo)
                         let rotasFiltradas = rotas;
                         if (r.severidade === "atencao") {
                             return database.executar(`
-                                SELECT origemIata, destinoIata FROM alerta
-                                WHERE fkCompanhia = ${idCompanhia} AND severidade = 'critico';
+                                SELECT a.origemIata, a.destinoIata
+                                FROM alerta a
+                                JOIN regraAlerta ra ON ra.idRegraAlerta = a.fkRegraAlerta
+                                WHERE a.fkCompanhia = ${idCompanhia}
+                                  AND a.severidade = 'critico'
+                                  AND ra.escopo = '${escopoRegra}';
                             `).then(function (criticas) {
                                 let chavesCriticas = criticas.map(c => c.origemIata + "→" + c.destinoIata);
                                 rotasFiltradas = rotas.filter(rt => !chavesCriticas.includes(rt.origemIata + "→" + rt.destinoIata));
@@ -272,7 +309,7 @@ function listarAlertas(idCompanhia, apenasNaoLidas) {
             SELECT a.idAlerta, a.origemIata, a.destinoIata,
                    CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
                    a.ocupacaoMedia, a.severidade, a.lida, a.dataCriacao,
-                   r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
+                   r.faixaOcupacao, r.escopo, r.janelaAnalise, r.janelaInicio, r.janelaFim
             FROM alerta a
             JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
             WHERE a.fkCompanhia = ${idCompanhia} ${filtro}
@@ -307,7 +344,7 @@ function detalheAlerta(idAlerta, idCompanhia) {
             SELECT a.idAlerta, a.origemIata, a.destinoIata,
                    CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
                    a.ocupacaoMedia, a.severidade, a.lida,
-                   r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
+                   r.faixaOcupacao, r.escopo, r.janelaAnalise, r.janelaInicio, r.janelaFim
             FROM alerta a
             JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
             WHERE a.idAlerta = ${idAlerta} AND a.fkCompanhia = ${idCompanhia} LIMIT 1;
@@ -323,21 +360,26 @@ function detalheAlerta(idAlerta, idCompanhia) {
         let condOrigem = montarCondicaoAeroportoAlerta("ao", al.origemIata);
         let condDestino = montarCondicaoAeroportoAlerta("ad2", al.destinoIata);
 
+        let filtroCompanhia = al.escopo === "base" ? "" : "v.fkCompanhia = ? AND ";
+        let paramsHistorico = al.escopo === "base"
+            ? [...condOrigem.params, ...condDestino.params]
+            : [idCompanhia, ...condOrigem.params, ...condDestino.params];
+
         return database.executar(`
             SELECT YEAR(ad.dia) AS ano,
                    ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
             FROM voo v
-            JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao IN ('Partida', 'ORIGEM')
-            JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao IN ('Destino', 'DESTINO')
+            JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
+            JOIN aeroportoDirecao ad3 ON ad3.fkVoo = v.idVoo AND ad3.direcao = 'Destino'
             JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
             JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
             JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE v.fkCompanhia = ?
-              AND ${condOrigem.clausula}
+            WHERE ${filtroCompanhia}
+              ${condOrigem.clausula}
               AND ${condDestino.clausula}
               AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
             GROUP BY YEAR(ad.dia) ORDER BY ano DESC LIMIT 10;
-        `, [idCompanhia, ...condOrigem.params, ...condDestino.params]).then(function (historico) {
+        `, paramsHistorico, { logResultados: false }).then(function (historico) {
             return { alerta: al, historico: historico };
         });
     });

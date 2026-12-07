@@ -8,12 +8,14 @@ function listarRegras(req, res) {
 
 
 function criarRegra(req, res) {
-    let { faixaOcupacao, severidade, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia, idUsuario } = req.body;
+    let { faixaOcupacao, severidade, escopo, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia, idUsuario } = req.body;
 
     if (!faixaOcupacao || !severidade || !janelaAnalise || !idCompanhia || !idUsuario)
         return res.status(400).json({ mensagem: "Campos obrigatórios ausentes." });
 
-    alertaModel.criarRegra(faixaOcupacao, severidade, janelaAnalise, janelaInicio || null, janelaFim || null, ativo, idCompanhia, idUsuario)
+    let escopoFinal = escopo === "base" ? "base" : "companhia";
+
+    alertaModel.criarRegra(faixaOcupacao, severidade, escopoFinal, janelaAnalise, janelaInicio || null, janelaFim || null, ativo, idCompanhia, idUsuario)
         .then(function (resultado) {
             if (ativo) return alertaModel.processarRegra(resultado.insertId, idCompanhia);
         })
@@ -25,12 +27,14 @@ function criarRegra(req, res) {
 }
 
 function editarRegra(req, res) {
-    let { faixaOcupacao, severidade, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia } = req.body;
+    let { faixaOcupacao, severidade, escopo, janelaAnalise, janelaInicio, janelaFim, ativo, idCompanhia } = req.body;
 
     if (!faixaOcupacao || !severidade || !janelaAnalise || !idCompanhia)
         return res.status(400).json({ mensagem: "Campos obrigatórios ausentes." });
 
-    alertaModel.editarRegra(req.params.idRegra, faixaOcupacao, severidade, janelaAnalise, janelaInicio || null, janelaFim || null, ativo, idCompanhia)
+    let escopoFinal = escopo === "base" ? "base" : "companhia";
+
+    alertaModel.editarRegra(req.params.idRegra, faixaOcupacao, severidade, escopoFinal, janelaAnalise, janelaInicio || null, janelaFim || null, ativo, idCompanhia)
         .then(function () {
             if (ativo) return alertaModel.processarRegra(req.params.idRegra, idCompanhia);
         })
