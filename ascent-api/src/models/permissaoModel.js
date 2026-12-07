@@ -63,6 +63,18 @@ function contarPermissoes() {
     return database.executar(instrucaoSql);
 }
 
+function listarFuncionalidadesPorCargo(idCargo, idCompanhia) {
+    var instrucaoSql = `
+        SELECT DISTINCT f.nomeFuncionalidade
+        FROM cargo c
+        JOIN cargoPermissao cp ON cp.fkCargo = c.idCargo
+        JOIN funcPermissao fp ON fp.fkPermissao = cp.fkPermissao
+        JOIN funcionalidade f ON f.idFuncionalidade = fp.fkFuncionalidade
+        WHERE c.idCargo = ? AND c.fkCompanhia = ?;
+    `;
+    return database.executar(instrucaoSql, [idCargo, idCompanhia], { logResultados: false });
+}
+
 module.exports = {
     listarPermissoes,
     listarFuncionalidades,
@@ -73,5 +85,6 @@ module.exports = {
     deletarPermissao,
     buscarCargosDaPermissao,
     deletarCargoPermissoesPorPermissao,
-    contarPermissoes
+    contarPermissoes,
+    listarFuncionalidadesPorCargo
 };

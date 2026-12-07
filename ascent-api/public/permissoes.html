@@ -221,6 +221,7 @@
             })
         }).then(res => {
             if(res.ok) {
+                if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                 alert("Permissão cadastrada com sucesso!");
                 fecharModal();
                 listarPermissoes();
@@ -305,6 +306,7 @@
                     }).then(res => {
                         if(res.ok) {
                             res.json().then(json => {
+                                if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                                 alert(json.mensagem);
                                 listarPermissoes();
                             });
@@ -336,6 +338,7 @@
                 })
             }).then(res => {
                 if (res.ok) {
+                    if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                     alert("Funcionalidades atualizadas com sucesso!");
                     listarPermissoes();
                 } else {

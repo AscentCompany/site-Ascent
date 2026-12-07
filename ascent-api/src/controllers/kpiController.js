@@ -30,6 +30,7 @@ function calcularTaxaArredondada(registro) {
 
 function buscarDadosKpiBenchmark(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (!Number.isInteger(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -38,7 +39,7 @@ function buscarDadosKpiBenchmark(req, res) {
         });
     }
 
-    kpiModel.obterBenchmarkOcupacao(idCompanhia)
+    kpiModel.obterBenchmarkOcupacao(idCompanhia, janela)
         .then(function (resultado) {
             let benchmarkRow = resultado.benchmark;
             let suaCompanhiaRow = resultado.suaCompanhia;
@@ -57,14 +58,19 @@ function buscarDadosKpiBenchmark(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
+                    janela: resultado.janela,
                     anoReferencia: resultado.anoReferencia,
                     suaCompanhia: {
                         nome: nomeSuaCompanhia,
-                        taxaOcupacao: taxaSuaCompanhia
+                        taxaOcupacao: taxaSuaCompanhia,
+                        totalPassageiros: suaCompanhiaRow ? Number(suaCompanhiaRow.totalPassageiros) || 0 : 0,
+                        totalAssentos: suaCompanhiaRow ? Number(suaCompanhiaRow.totalAssentos) || 0 : 0
                     },
                     benchmark: {
                         nome: nomeBenchmark,
-                        taxaOcupacao: taxaBenchmark
+                        taxaOcupacao: taxaBenchmark,
+                        totalPassageiros: benchmarkRow ? Number(benchmarkRow.totalPassageiros) || 0 : 0,
+                        totalAssentos: benchmarkRow ? Number(benchmarkRow.totalAssentos) || 0 : 0
                     }
                 }
             });
@@ -94,6 +100,7 @@ function arredondarMedia(valor) {
 
 function buscarDadosKpiVolumeMedio(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0 ) {
         return res.status(400).json({
@@ -102,7 +109,7 @@ function buscarDadosKpiVolumeMedio(req, res) {
         });
     }
 
-    kpiModel.obterVolumeMedioPassageiros(idCompanhia)
+    kpiModel.obterVolumeMedioPassageiros(idCompanhia, janela)
         .then(function (resultado) {
             let mediaMercado = arredondarMedia(resultado.mediaMercado);
             let mediaCompanhia = arredondarMedia(resultado.mediaCompanhia);
@@ -110,9 +117,20 @@ function buscarDadosKpiVolumeMedio(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
+                    janela: resultado.janela,
                     anoReferencia: resultado.anoReferencia,
                     mediaMercado: mediaMercado,
-                    mediaCompanhia: mediaCompanhia
+                    mediaCompanhia: mediaCompanhia,
+                    suaCompanhia: {
+                        media: mediaCompanhia,
+                        totalPassageiros: Number(resultado.totalPassageirosCompanhia) || 0,
+                        totalVoos: Number(resultado.totalVoosCompanhia) || 0
+                    },
+                    mercado: {
+                        media: mediaMercado,
+                        totalPassageiros: Number(resultado.totalPassageirosMercado) || 0,
+                        totalVoos: Number(resultado.totalVoosMercado) || 0
+                    }
                 }
             });
         })
@@ -126,27 +144,60 @@ function buscarDadosKpiVolumeMedio(req, res) {
         });
 }
 
+function montarItemMesOcupacao(meses, nomesMeses) {
+    if (!meses || meses.length === 0) {
+        return {
+            mesNome: null,
+            taxaOcupacao: null,
+            totalPassageiros: 0,
+            totalAssentos: 0
+        };
+    }
+
+    let campeao = meses[0];
+    let mesNumero = Number(campeao.mes);
+    let mesNome = nomesMeses[mesNumero - 1] || null;
+    let taxa = Number(calcularTaxaExata(campeao).toFixed(1));
+
+    return {
+        mesNome: mesNome,
+        taxaOcupacao: taxa,
+        totalPassageiros: Number(campeao.totalPassageiros) || 0,
+        totalAssentos: Number(campeao.totalAssentos) || 0
+    };
+}
+
 function buscarDadosKpiMesMaiorProcura(req, res) {
+    let janela = req.query.janela;
+    let idCompanhia = Number(req.params.idCompanhia || req.query.idCompanhia) || 0;
     let nomesMeses = [
         "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
         "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
     ];
 
-    kpiModel.obterMesMaiorProcura()
+    kpiModel.obterMesMaiorProcura(janela, idCompanhia)
         .then(function (resultado) {
             let anoAnalisado = resultado.anoAnalisado || null;
             let meses = resultado.meses || [];
+            let mesesCompanhia = resultado.mesesCompanhia || [];
             let mesAnoAnterior = resultado.mesAnoAnterior || null;
+
+            let itemCompanhia = montarItemMesOcupacao(mesesCompanhia, nomesMeses);
+            let itemMercado = montarItemMesOcupacao(meses, nomesMeses);
 
             if (meses.length === 0) {
                 return res.json({
                     sucesso: true,
                     dados: {
+                        janela: resultado.janela,
                         anoAnalisado: anoAnalisado,
+                        anoReferencia: anoAnalisado,
                         mesNome: "Sem dados",
                         taxaOcupacao: 0,
                         vsMedia: null,
-                        vsAnoAnterior: null
+                        vsAnoAnterior: null,
+                        suaCompanhia: itemCompanhia,
+                        mercado: itemMercado
                     }
                 });
             }
@@ -186,11 +237,15 @@ function buscarDadosKpiMesMaiorProcura(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
+                    janela: resultado.janela,
                     anoAnalisado: anoAnalisado,
+                    anoReferencia: anoAnalisado,
                     mesNome: mesNome,
                     taxaOcupacao: Math.round(taxaMesCampeao),
                     vsMedia: vsMedia,
-                    vsAnoAnterior: vsAnoAnterior
+                    vsAnoAnterior: vsAnoAnterior,
+                    suaCompanhia: itemCompanhia,
+                    mercado: itemMercado
                 }
             });
         })
@@ -206,6 +261,7 @@ function buscarDadosKpiMesMaiorProcura(req, res) {
 
 function buscarDadosKpiOcupacaoMedia(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -214,7 +270,7 @@ function buscarDadosKpiOcupacaoMedia(req, res) {
         });
     }
 
-    kpiModel.obterTaxaOcupacaoMedia(idCompanhia)
+    kpiModel.obterTaxaOcupacaoMedia(idCompanhia, janela)
         .then(function (resultado) {
             let suaCompanhiaRow = resultado.suaCompanhia;
             let nomeSuaCompanhia = suaCompanhiaRow && suaCompanhiaRow.nomeCompanhia
@@ -232,14 +288,19 @@ function buscarDadosKpiOcupacaoMedia(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
+                    janela: resultado.janela,
                     anoReferencia: resultado.anoReferencia,
                     suaCompanhia: {
                         nome: nomeSuaCompanhia,
-                        taxaOcupacao: taxaCompanhia
+                        taxaOcupacao: taxaCompanhia,
+                        totalPassageiros: suaCompanhiaRow ? Number(suaCompanhiaRow.totalPassageiros) || 0 : 0,
+                        totalAssentos: suaCompanhiaRow ? Number(suaCompanhiaRow.totalAssentos) || 0 : 0
                     },
                     mercado: {
                         nome: "Todas as companhias",
-                        taxaOcupacao: taxaMercado
+                        taxaOcupacao: taxaMercado,
+                        totalPassageiros: Number(resultado.totalPassageirosMercado) || 0,
+                        totalAssentos: Number(resultado.totalAssentosMercado) || 0
                     }
                 }
             });
@@ -256,6 +317,7 @@ function buscarDadosKpiOcupacaoMedia(req, res) {
 
 function buscarDadosKpiRotaMaiorIncidencia(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -264,7 +326,7 @@ function buscarDadosKpiRotaMaiorIncidencia(req, res) {
         });
     }
 
-    kpiModel.obterRotaMaiorIncidencia(idCompanhia)
+    kpiModel.obterRotaMaiorIncidencia(idCompanhia, janela)
         .then(function (resultado) {
             res.json({
                 sucesso: true,
@@ -283,6 +345,7 @@ function buscarDadosKpiRotaMaiorIncidencia(req, res) {
 
 function buscarDadosKpiAeroportoMenorProcura(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -291,7 +354,7 @@ function buscarDadosKpiAeroportoMenorProcura(req, res) {
         });
     }
 
-    kpiModel.obterAeroportoMenorProcura(idCompanhia)
+    kpiModel.obterAeroportoMenorProcura(idCompanhia, janela)
         .then(function (resultado) {
             res.json({
                 sucesso: true,
@@ -310,6 +373,7 @@ function buscarDadosKpiAeroportoMenorProcura(req, res) {
 
 function buscarDadosKpiHubMaiorCirculacao(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -318,7 +382,7 @@ function buscarDadosKpiHubMaiorCirculacao(req, res) {
         });
     }
 
-    kpiModel.obterHubMaiorCirculacao(idCompanhia)
+    kpiModel.obterHubMaiorCirculacao(idCompanhia, janela)
         .then(function (resultado) {
             res.json({
                 sucesso: true,
@@ -337,6 +401,7 @@ function buscarDadosKpiHubMaiorCirculacao(req, res) {
 
 function buscarDadosKpiMesMaiorProcuraRotas(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
+    let janela = req.query.janela;
 
     if (isNaN(idCompanhia) || idCompanhia <= 0) {
         return res.status(400).json({
@@ -345,7 +410,7 @@ function buscarDadosKpiMesMaiorProcuraRotas(req, res) {
         });
     }
 
-    kpiModel.obterMesMaiorProcuraRotas(idCompanhia)
+    kpiModel.obterMesMaiorProcuraRotas(idCompanhia, janela)
         .then(function (resultado) {
             res.json({
                 sucesso: true,

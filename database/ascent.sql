@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS aeroporto(
   uf VARCHAR(2) NULL DEFAULT NULL,
   regiao VARCHAR(100) NULL DEFAULT NULL,
   pais VARCHAR(100) NULL DEFAULT NULL,
-  icao VARCHAR(10) NULL DEFAULT NULL
+  icao VARCHAR(10) NULL DEFAULT NULL,
+  iata VARCHAR(10) NULL DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS aviao (
@@ -34,7 +35,8 @@ CREATE TABLE IF NOT EXISTS voo (
   fkCompanhia INT NOT NULL,
   CONSTRAINT chkFkCompanhia_voo FOREIGN KEY (fkCompanhia) REFERENCES companhia(idCompanhia),
   fkAviao INT NOT NULL,
-  CONSTRAINT chkFkAviao_voo FOREIGN KEY (fkAviao) REFERENCES aviao(idAviao)
+  CONSTRAINT chkFkAviao_voo FOREIGN KEY (fkAviao) REFERENCES aviao(idAviao),
+  INDEX idx_voo_companhia_filtro (fkCompanhia, tipoVoo, qtdPassageiros, fkAviao)
 );
 
 CREATE TABLE IF NOT EXISTS aeroportoDirecao (
@@ -45,8 +47,28 @@ CREATE TABLE IF NOT EXISTS aeroportoDirecao (
   direcao VARCHAR(45) NULL DEFAULT NULL,
   dia DATE NULL DEFAULT NULL,
   hora TIME NULL DEFAULT NULL,
-  PRIMARY KEY (fkAeroporto, fkVoo)
+  PRIMARY KEY (fkAeroporto, fkVoo),
+  INDEX idx_ad_direcao_dia_voo (direcao, dia, fkVoo, fkAeroporto),
+  INDEX idx_ad_voo_direcao (fkVoo, direcao, fkAeroporto, dia),
+  INDEX idx_ad_dia_voo_aero (dia, fkVoo, fkAeroporto, direcao)
 );
+
+-- Garante indices compostos em bancos preexistentes (idempotente)
+SET @idx1 := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'aeroportoDirecao' AND INDEX_NAME = 'idx_ad_direcao_dia_voo');
+SET @sql_idx1 := IF(@idx1 = 0, 'CREATE INDEX idx_ad_direcao_dia_voo ON aeroportoDirecao (direcao, dia, fkVoo, fkAeroporto);', 'SELECT 1;');
+PREPARE s_idx1 FROM @sql_idx1; EXECUTE s_idx1; DEALLOCATE PREPARE s_idx1;
+
+SET @idx2 := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'aeroportoDirecao' AND INDEX_NAME = 'idx_ad_voo_direcao');
+SET @sql_idx2 := IF(@idx2 = 0, 'CREATE INDEX idx_ad_voo_direcao ON aeroportoDirecao (fkVoo, direcao, fkAeroporto, dia);', 'SELECT 1;');
+PREPARE s_idx2 FROM @sql_idx2; EXECUTE s_idx2; DEALLOCATE PREPARE s_idx2;
+
+SET @idx3 := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'aeroportoDirecao' AND INDEX_NAME = 'idx_ad_dia_voo_aero');
+SET @sql_idx3 := IF(@idx3 = 0, 'CREATE INDEX idx_ad_dia_voo_aero ON aeroportoDirecao (dia, fkVoo, fkAeroporto, direcao);', 'SELECT 1;');
+PREPARE s_idx3 FROM @sql_idx3; EXECUTE s_idx3; DEALLOCATE PREPARE s_idx3;
+
+SET @idx4 := (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'voo' AND INDEX_NAME = 'idx_voo_companhia_filtro');
+SET @sql_idx4 := IF(@idx4 = 0, 'CREATE INDEX idx_voo_companhia_filtro ON voo (fkCompanhia, tipoVoo, qtdPassageiros, fkAviao);', 'SELECT 1;');
+PREPARE s_idx4 FROM @sql_idx4; EXECUTE s_idx4; DEALLOCATE PREPARE s_idx4;
 
 CREATE TABLE IF NOT EXISTS cargo (
   idCargo INT PRIMARY KEY NOT NULL AUTO_INCREMENT,
@@ -234,10 +256,6 @@ SELECT 'Gerenciar Organizacao' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM permissao WHERE nomePermissao = 'Gerenciar Organizacao');
 
 INSERT INTO permissao (nomePermissao)
-SELECT 'Adicionar Usuario' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM permissao WHERE nomePermissao = 'Adicionar Usuario');
-
-INSERT INTO permissao (nomePermissao)
 SELECT 'Editar Usuario' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM permissao WHERE nomePermissao = 'Editar Usuario');
 
@@ -331,7 +349,7 @@ WHERE c.cargo NOT LIKE 'Padra%'
 INSERT INTO cargoPermissao (fkCargo, fkPermissao)
 SELECT c.idCargo, p.idPermissao
 FROM cargo c
-JOIN permissao p ON p.nomePermissao IN ('Acessar Dashboard Operacoes', 'Gerenciar Alertas Operacionais')
+JOIN permissao p ON p.nomePermissao IN ('Acessar Dashboard Operacoes', 'Gerenciar Alertas Operacionais', 'Acessar Central Recomendacoes')
 LEFT JOIN cargoPermissao cp ON cp.fkCargo = c.idCargo AND cp.fkPermissao = p.idPermissao
 WHERE c.cargo = 'Gestor de Operacoes Aereas'
   AND cp.fkCargo IS NULL;
@@ -345,26 +363,138 @@ LEFT JOIN cargoPermissao cp ON cp.fkCargo = c.idCargo AND cp.fkPermissao = p.idP
 WHERE c.cargo = 'Analista de Planejamento de Rotas'
   AND cp.fkCargo IS NULL;
 
-INSERT INTO permissao (nomePermissao)
-SELECT 'Excluir Usuario' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM permissao WHERE nomePermissao = 'Excluir Usuario');
+-- =============================================================
+-- Limpeza idempotente de permissoes e funcionalidades legadas/duplicadas
+-- =============================================================
 
-INSERT INTO permissao (nomePermissao)
-SELECT 'Gerenciar Cargos' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM permissao WHERE nomePermissao = 'Gerenciar Cargos');
+-- 1. Migra vinculos de funcionalidades antigas (com 'de') para as oficiais
+INSERT INTO funcPermissao (fkFuncionalidade, fkPermissao)
+SELECT DISTINCT f_novo.idFuncionalidade, fp.fkPermissao
+FROM funcPermissao fp
+JOIN funcionalidade f_antigo ON f_antigo.idFuncionalidade = fp.fkFuncionalidade
+JOIN funcionalidade f_novo ON f_novo.nomeFuncionalidade = CASE
+  WHEN f_antigo.nomeFuncionalidade = 'Visualizar Dashboard de Rotas' THEN 'Visualizar Dashboard Rotas'
+  WHEN f_antigo.nomeFuncionalidade IN ('Visualizar Dashboard de Operacoes', 'Visualizar Dashboard de Operações') THEN 'Visualizar Dashboard Operacoes'
+  WHEN f_antigo.nomeFuncionalidade = 'Configurar Regras de Alertas' THEN 'Configurar Regras Alertas'
+  WHEN f_antigo.nomeFuncionalidade IN ('Editar Informacoes de Usuario', 'Editar Informações de Usuário') THEN 'Editar Informacoes Usuario'
+  WHEN f_antigo.nomeFuncionalidade IN ('Visualizar Central de Recomendacoes', 'Visualizar Central de Recomendações') THEN 'Visualizar Central Recomendacoes'
+END
+LEFT JOIN funcPermissao fp_existe
+  ON fp_existe.fkFuncionalidade = f_novo.idFuncionalidade
+ AND fp_existe.fkPermissao = fp.fkPermissao
+WHERE fp_existe.fkFuncionalidade IS NULL;
 
-INSERT INTO funcionalidade (nomeFuncionalidade)
-SELECT 'Acessar Dashboard' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM funcionalidade WHERE nomeFuncionalidade = 'Acessar Dashboard');
+-- 2. Migra vinculos de permissoes antigas (com 'de') para as oficiais
+INSERT INTO cargoPermissao (fkCargo, fkPermissao)
+SELECT DISTINCT cp.fkCargo, p_novo.idPermissao
+FROM cargoPermissao cp
+JOIN permissao p_antiga ON p_antiga.idPermissao = cp.fkPermissao
+JOIN permissao p_novo ON p_novo.nomePermissao = CASE
+  WHEN p_antiga.nomePermissao = 'Acessar Dashboard de Rotas' THEN 'Acessar Dashboard Rotas'
+  WHEN p_antiga.nomePermissao IN ('Acessar Dashboard de Operacoes', 'Acessar Dashboard de Operações') THEN 'Acessar Dashboard Operacoes'
+  WHEN p_antiga.nomePermissao IN ('Acessar Central de Recomendacoes', 'Acessar Central de Recomendações') THEN 'Acessar Central Recomendacoes'
+END
+LEFT JOIN cargoPermissao cp_existe
+  ON cp_existe.fkCargo = cp.fkCargo
+ AND cp_existe.fkPermissao = p_novo.idPermissao
+WHERE cp_existe.fkCargo IS NULL;
 
-INSERT INTO funcionalidade (nomeFuncionalidade)
-SELECT 'Exportar Relatorios' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM funcionalidade WHERE nomeFuncionalidade = 'Exportar Relatorios');
+-- 3. Preserva acesso de gestao caso algum cargo dependesse apenas de permissoes legadas
+INSERT INTO cargoPermissao (fkCargo, fkPermissao)
+SELECT DISTINCT cp.fkCargo, p_org.idPermissao
+FROM cargoPermissao cp
+JOIN permissao p_legada ON p_legada.idPermissao = cp.fkPermissao
+JOIN funcPermissao fp ON fp.fkPermissao = p_legada.idPermissao
+JOIN funcionalidade f ON f.idFuncionalidade = fp.fkFuncionalidade
+JOIN permissao p_org ON p_org.nomePermissao = 'Gerenciar Organizacao'
+LEFT JOIN cargoPermissao cp_existe
+  ON cp_existe.fkCargo = cp.fkCargo
+ AND cp_existe.fkPermissao = p_org.idPermissao
+WHERE p_legada.nomePermissao IN ('Adicionar Usuario', 'Adicionar Usuário', 'Excluir Usuario', 'Excluir Usuário', 'Gerenciar Cargos')
+  AND f.nomeFuncionalidade IN ('Gerenciar Funcionarios e Cargos', 'Gerenciar Funcionários e Cargos')
+  AND cp_existe.fkCargo IS NULL;
 
-INSERT INTO funcionalidade (nomeFuncionalidade)
-SELECT 'Visualizar Graficos de Ocupacao' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM funcionalidade WHERE nomeFuncionalidade = 'Visualizar Graficos de Ocupacao');
+-- 4. Remove funcionalidades duplicadas (com 'de') e funcionalidades legadas sem uso
+DELETE fp FROM funcPermissao fp
+JOIN funcionalidade f ON f.idFuncionalidade = fp.fkFuncionalidade
+WHERE fp.fkFuncionalidade > 0
+  AND fp.fkPermissao > 0
+  AND f.nomeFuncionalidade IN (
+    'Visualizar Dashboard de Rotas',
+    'Visualizar Dashboard de Operacoes', 'Visualizar Dashboard de Operações',
+    'Configurar Regras de Alertas',
+    'Editar Informacoes de Usuario', 'Editar Informações de Usuário',
+    'Visualizar Central de Recomendacoes', 'Visualizar Central de Recomendações',
+    'Acessar Dashboard',
+    'Exportar Relatorios', 'Exportar Relatórios',
+    'Visualizar Graficos de Ocupacao', 'Visualizar Gráficos de Ocupação',
+    'Configuracoes Avancadas', 'Configurações Avançadas'
+  );
 
-INSERT INTO funcionalidade (nomeFuncionalidade)
-SELECT 'Configuracoes Avancadas' FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM funcionalidade WHERE nomeFuncionalidade = 'Configuracoes Avancadas');
+DELETE FROM funcionalidade
+WHERE idFuncionalidade > 0
+  AND nomeFuncionalidade IN (
+    'Visualizar Dashboard de Rotas',
+    'Visualizar Dashboard de Operacoes', 'Visualizar Dashboard de Operações',
+    'Configurar Regras de Alertas',
+    'Editar Informacoes de Usuario', 'Editar Informações de Usuário',
+    'Visualizar Central de Recomendacoes', 'Visualizar Central de Recomendações',
+    'Acessar Dashboard',
+    'Exportar Relatorios', 'Exportar Relatórios',
+    'Visualizar Graficos de Ocupacao', 'Visualizar Gráficos de Ocupação',
+    'Configuracoes Avancadas', 'Configurações Avançadas'
+  );
+
+-- 5. Remove permissoes duplicadas (com 'de') e permissoes legadas sem uso
+DELETE fp FROM funcPermissao fp
+JOIN permissao p ON p.idPermissao = fp.fkPermissao
+WHERE fp.fkFuncionalidade > 0
+  AND fp.fkPermissao > 0
+  AND p.nomePermissao IN (
+    'Acessar Dashboard de Rotas',
+    'Acessar Dashboard de Operacoes', 'Acessar Dashboard de Operações',
+    'Acessar Central de Recomendacoes', 'Acessar Central de Recomendações',
+    'Adicionar Usuario', 'Adicionar Usuário',
+    'Excluir Usuario', 'Excluir Usuário',
+    'Gerenciar Cargos'
+  );
+
+DELETE cp FROM cargoPermissao cp
+JOIN permissao p ON p.idPermissao = cp.fkPermissao
+WHERE cp.fkCargo > 0
+  AND cp.fkPermissao > 0
+  AND p.nomePermissao IN (
+    'Acessar Dashboard de Rotas',
+    'Acessar Dashboard de Operacoes', 'Acessar Dashboard de Operações',
+    'Acessar Central de Recomendacoes', 'Acessar Central de Recomendações',
+    'Adicionar Usuario', 'Adicionar Usuário',
+    'Excluir Usuario', 'Excluir Usuário',
+    'Gerenciar Cargos'
+  );
+
+DELETE FROM permissao
+WHERE idPermissao > 0
+  AND nomePermissao IN (
+    'Acessar Dashboard de Rotas',
+    'Acessar Dashboard de Operacoes', 'Acessar Dashboard de Operações',
+    'Acessar Central de Recomendacoes', 'Acessar Central de Recomendações',
+    'Adicionar Usuario', 'Adicionar Usuário',
+    'Excluir Usuario', 'Excluir Usuário',
+    'Gerenciar Cargos'
+  );
+
+-- 6. Padroniza grafia dos itens oficiais remanescentes
+UPDATE funcionalidade
+SET nomeFuncionalidade = 'Gerenciar Funcionarios e Cargos'
+WHERE idFuncionalidade > 0
+  AND nomeFuncionalidade = 'Gerenciar Funcionarios e Cargos';
+
+UPDATE permissao
+SET nomePermissao = 'Gerenciar Organizacao'
+WHERE idPermissao > 0
+  AND nomePermissao = 'Gerenciar Organizacao';
+
+UPDATE permissao
+SET nomePermissao = 'Editar Usuario'
+WHERE idPermissao > 0
+  AND nomePermissao = 'Editar Usuario';

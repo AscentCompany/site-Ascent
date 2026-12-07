@@ -462,6 +462,13 @@ body.menu-fechado .btn-menu {
   font-weight: 800;
   color: #1f242e;
   margin-top: 2px;
+  white-space: nowrap;
+}
+
+.kpi-coluna-taxa small {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b7280;
 }
 
 .kpi-coluna-taxa.positive {
@@ -470,6 +477,44 @@ body.menu-fechado .btn-menu {
 
 .kpi-coluna-taxa.negative {
   color: #c62828;
+}
+
+.kpi-detalhe-rodape {
+  width: 100%;
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid #eceef2;
+  display: flex;
+  font-size: clamp(9.5px, 0.75vw, 11px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: #6b7280;
+}
+
+.kpi-rodape-coluna {
+  width: 50%;
+  padding-right: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-rodape-coluna[title]:not([title=""]) {
+  cursor: help;
+}
+
+.kpi-rodape-coluna-direita {
+  padding-right: 0;
+  padding-left: 10px;
+  border-left: 1px solid #eceef2;
+}
+
+@media (hover: none), (max-width: 900px) {
+  .kpi-coluna-nome {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 @media (max-width: 1200px) {
@@ -539,6 +584,19 @@ body.menu-fechado .btn-menu {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.recomendacao-estado {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  padding: 6px 2px;
+}
+
+.rec-titulo[title]:not([title=""]),
+.rec-sub[title]:not([title=""]) {
+  cursor: help;
 }
 
 .recomendacao-item {

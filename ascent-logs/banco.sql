@@ -113,7 +113,8 @@ CREATE TABLE IF NOT EXISTS aeroporto (
     uf            VARCHAR(10)  NOT NULL,
     regiao        VARCHAR(100) NOT NULL,
     pais          VARCHAR(100) NOT NULL,
-    icao          VARCHAR(10)  NULL DEFAULT NULL
+    icao          VARCHAR(10)  NULL DEFAULT NULL,
+    iata          VARCHAR(10)  NULL DEFAULT NULL
 );
 
 -- Tabela: AeroportoDirecao

@@ -1,6 +1,7 @@
 let database = require("../../database/config");
 let http = require("http");
 let fs = require("fs");
+let { resolverJanela, montarFiltroData, CONDICAO_VOO_PASSAGEIROS } = require("../utils/janelaAnalise");
 
 
 function notificarAlertas(rotas, faixaOcupacao) {
@@ -108,11 +109,17 @@ function editarRegra(idRegra, faixaOcupacao, severidade, janelaAnalise, janelaIn
 function inserirAlertas(rotas, r, idRegra, idCompanhia) {
     if (!rotas.length) return Promise.resolve();
 
-    let values = rotas.map(function (rt) {
-        return `('${rt.origemIata}', '${rt.destinoIata}', ${rt.ocupacaoMedia}, '${r.severidade}', 0, ${idRegra}, ${idCompanhia})`;
-    }).join(", ");
+    let placeholders = [];
+    let params = [];
+    rotas.forEach(function (rt) {
+        placeholders.push("(?, ?, ?, ?, 0, ?, ?)");
+        params.push(rt.origemIata, rt.destinoIata, rt.ocupacaoMedia, r.severidade, idRegra, idCompanhia);
+    });
 
-    return database.executar(`INSERT INTO alerta (origemIata, destinoIata, ocupacaoMedia, severidade, lida, fkRegraAlerta, fkCompanhia) VALUES ${values};`)
+    return database.executar(
+        `INSERT INTO alerta (origemIata, destinoIata, ocupacaoMedia, severidade, lida, fkRegraAlerta, fkCompanhia) VALUES ${placeholders.join(", ")};`,
+        params
+    )
         .then(function () {
             notificarAlertas(rotas.map(function (rt) {
                 return { origemIata: rt.origemIata, destinoIata: rt.destinoIata, ocupacaoMedia: rt.ocupacaoMedia, severidade: r.severidade };
@@ -128,6 +135,19 @@ function excluirRegra(idRegra, idCompanhia) {
 }
 
 
+function expressaoCodigoAeroporto(alias) {
+    return `LEFT(COALESCE(NULLIF(TRIM(${alias}.iata), ''), NULLIF(TRIM(${alias}.icao), ''), NULLIF(TRIM(${alias}.nomeAeroporto), ''), NULLIF(TRIM(${alias}.municipio), ''), CONCAT('AERO', ${alias}.idAeroporto)), 10)`;
+}
+
+function montarCondicaoAeroportoAlerta(alias, codigo) {
+    let upper = String(codigo || "").trim().toUpperCase();
+    return {
+        clausula: `(UPPER(TRIM(${alias}.iata)) = ? OR UPPER(TRIM(${alias}.icao)) = ? OR UPPER(LEFT(COALESCE(NULLIF(TRIM(${alias}.nomeAeroporto), ''), NULLIF(TRIM(${alias}.municipio), '')), 10)) = ?)`,
+        params: [upper, upper, upper]
+    };
+}
+
+
 function processarRegra(idRegra, idCompanhia) {
     return database.executar(`SELECT * FROM regraAlerta WHERE idRegraAlerta = ${idRegra} AND fkCompanhia = ${idCompanhia} LIMIT 1;`)
         .then(function (rows) {
@@ -135,17 +155,25 @@ function processarRegra(idRegra, idCompanhia) {
             if (!rows.length || !rows[0].ativo) return;
 
             let r = rows[0];
-            let filtroData = "";
+            let clausulaData = "";
+            let paramsData = [];
 
-            if (r.janelaAnalise === "1_ano") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)";
-            else if (r.janelaAnalise === "3_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 3 YEAR)";
-            else if (r.janelaAnalise === "5_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 5 YEAR)";
-            else if (r.janelaAnalise === "10_anos") filtroData = "AND ad.dia >= DATE_SUB(CURDATE(), INTERVAL 10 YEAR)";
-            else if (r.janelaAnalise === "personalizado" && r.janelaInicio && r.janelaFim)
-                filtroData = `AND ad.dia BETWEEN '${r.janelaInicio}' AND '${r.janelaFim}'`;
+            if (r.janelaAnalise === "personalizado" && r.janelaInicio && r.janelaFim) {
+                clausulaData = "AND ad.dia BETWEEN ? AND ?";
+                paramsData = [r.janelaInicio, r.janelaFim];
+            } else {
+                let janelaInfo = resolverJanela(r.janelaAnalise);
+                let filtro = montarFiltroData("ad.dia", janelaInfo);
+                clausulaData = filtro.clausula;
+                paramsData = filtro.params;
+            }
+
+            let exprOrigem = expressaoCodigoAeroporto("ao");
+            let exprDestino = expressaoCodigoAeroporto("ad2");
 
             return database.executar(`
-                SELECT ao.uf AS origemIata, ad2.uf AS destinoIata,
+                SELECT ${exprOrigem} AS origemIata,
+                       ${exprDestino} AS destinoIata,
                        ROUND(100.0 * SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0), 2) AS ocupacaoMedia
                 FROM voo v
                 JOIN aeroportoDirecao ad  ON ad.fkVoo = v.idVoo AND ad.direcao IN ('Partida', 'ORIGEM')
@@ -153,12 +181,12 @@ function processarRegra(idRegra, idCompanhia) {
                 JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
                 JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
                 JOIN aviao av ON av.idAviao = v.fkAviao
-                WHERE v.fkCompanhia = ${idCompanhia} ${filtroData}
-                  AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
-                GROUP BY ao.uf, ad2.uf
-                HAVING ocupacaoMedia < ${r.faixaOcupacao}
+                WHERE v.fkCompanhia = ? ${clausulaData}
+                  AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
+                GROUP BY ${exprOrigem}, ${exprDestino}
+                HAVING ocupacaoMedia < ?
                 ORDER BY ocupacaoMedia ASC;
-            `).then(function (rotas) {
+            `, [idCompanhia, ...paramsData, Number(r.faixaOcupacao)]).then(function (rotas) {
 
                 return database.executar(`DELETE FROM alerta WHERE fkRegraAlerta = ${idRegra};`)
                     .then(function () {
@@ -184,19 +212,74 @@ function processarRegra(idRegra, idCompanhia) {
 }
 
 
+function buscarMapaNomesAeroportos() {
+    return database.executar(`
+        SELECT NULLIF(TRIM(iata), '') AS iata,
+               NULLIF(TRIM(icao), '') AS icao,
+               COALESCE(NULLIF(TRIM(nomeAeroporto), ''), NULLIF(TRIM(municipio), '')) AS nomeAeroporto
+        FROM aeroporto;
+    `, [], { logResultados: false }).then(function (aeroportos) {
+        let mapa = Object.create(null);
+
+        // Prioridade: IATA > ICAO > prefixo de 10 chars do nome
+        aeroportos.forEach(function (a) {
+            let nome = a.nomeAeroporto;
+            if (!nome) return;
+            if (a.iata) {
+                let chaveIata = a.iata.toUpperCase();
+                if (!mapa[chaveIata]) mapa[chaveIata] = nome;
+            }
+        });
+        aeroportos.forEach(function (a) {
+            let nome = a.nomeAeroporto;
+            if (!nome) return;
+            if (a.icao) {
+                let chaveIcao = a.icao.toUpperCase();
+                if (!mapa[chaveIcao]) mapa[chaveIcao] = nome;
+            }
+            let chaveNome = nome.slice(0, 10).toUpperCase();
+            if (chaveNome && !mapa[chaveNome]) mapa[chaveNome] = nome;
+        });
+
+        return mapa;
+    });
+}
+
+function enriquecerAlertaComNomes(alerta, mapaNomes) {
+    let chaveOrigem = String(alerta.origemIata || "").trim().toUpperCase();
+    let chaveDestino = String(alerta.destinoIata || "").trim().toUpperCase();
+    let nomeOrigem = mapaNomes[chaveOrigem] || null;
+    let nomeDestino = mapaNomes[chaveDestino] || null;
+
+    alerta.nomeOrigem = nomeOrigem;
+    alerta.nomeDestino = nomeDestino;
+    alerta.nomeCompletoRota = (nomeOrigem || alerta.origemIata) + " → " + (nomeDestino || alerta.destinoIata);
+    return alerta;
+}
+
+
 function listarAlertas(idCompanhia, apenasNaoLidas) {
     let filtro = apenasNaoLidas ? "AND a.lida = 0" : "";
 
-    return database.executar(`
-        SELECT a.idAlerta, a.origemIata, a.destinoIata,
-               CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
-               a.ocupacaoMedia, a.severidade, a.lida, a.dataCriacao,
-               r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
-        FROM alerta a
-        JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
-        WHERE a.fkCompanhia = ${idCompanhia} ${filtro}
-        ORDER BY a.ocupacaoMedia ASC;
-    `);
+    return Promise.all([
+        database.executar(`
+            SELECT a.idAlerta, a.origemIata, a.destinoIata,
+                   CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
+                   a.ocupacaoMedia, a.severidade, a.lida, a.dataCriacao,
+                   r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
+            FROM alerta a
+            JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
+            WHERE a.fkCompanhia = ${idCompanhia} ${filtro}
+            ORDER BY a.ocupacaoMedia ASC;
+        `),
+        buscarMapaNomesAeroportos()
+    ]).then(function (resultados) {
+        let alertas = resultados[0];
+        let mapaNomes = resultados[1];
+        return alertas.map(function (al) {
+            return enriquecerAlertaComNomes(al, mapaNomes);
+        });
+    });
 }
 
 function contarNaoLidas(idCompanhia) {
@@ -213,19 +296,26 @@ function marcarTodasLidas(idCompanhia) {
 
 
 function detalheAlerta(idAlerta, idCompanhia) {
-    return database.executar(`
-        SELECT a.idAlerta, a.origemIata, a.destinoIata,
-               CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
-               a.ocupacaoMedia, a.severidade, a.lida,
-               r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
-        FROM alerta a
-        JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
-        WHERE a.idAlerta = ${idAlerta} AND a.fkCompanhia = ${idCompanhia} LIMIT 1;
-    `).then(function (rows) {
+    return Promise.all([
+        database.executar(`
+            SELECT a.idAlerta, a.origemIata, a.destinoIata,
+                   CONCAT(a.origemIata, ' → ', a.destinoIata) AS rota,
+                   a.ocupacaoMedia, a.severidade, a.lida,
+                   r.faixaOcupacao, r.janelaAnalise, r.janelaInicio, r.janelaFim
+            FROM alerta a
+            JOIN regraAlerta r ON r.idRegraAlerta = a.fkRegraAlerta
+            WHERE a.idAlerta = ${idAlerta} AND a.fkCompanhia = ${idCompanhia} LIMIT 1;
+        `),
+        buscarMapaNomesAeroportos()
+    ]).then(function (resultados) {
+        let rows = resultados[0];
+        let mapaNomes = resultados[1];
 
         if (!rows.length) return Promise.reject("Alerta não encontrado.");
 
-        let al = rows[0];
+        let al = enriquecerAlertaComNomes(rows[0], mapaNomes);
+        let condOrigem = montarCondicaoAeroportoAlerta("ao", al.origemIata);
+        let condDestino = montarCondicaoAeroportoAlerta("ad2", al.destinoIata);
 
         return database.executar(`
             SELECT YEAR(ad.dia) AS ano,
@@ -236,11 +326,12 @@ function detalheAlerta(idAlerta, idCompanhia) {
             JOIN aeroporto ao  ON ao.idAeroporto = ad.fkAeroporto
             JOIN aeroporto ad2 ON ad2.idAeroporto = ad3.fkAeroporto
             JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE v.fkCompanhia = ${idCompanhia}
-              AND ao.uf = '${al.origemIata}' AND ad2.uf = '${al.destinoIata}'
-              AND v.qtdPassageiros IS NOT NULL AND av.numAssentos > 0
+            WHERE v.fkCompanhia = ?
+              AND ${condOrigem.clausula}
+              AND ${condDestino.clausula}
+              AND ${CONDICAO_VOO_PASSAGEIROS} AND av.numAssentos > 0
             GROUP BY YEAR(ad.dia) ORDER BY ano DESC LIMIT 10;
-        `).then(function (historico) {
+        `, [idCompanhia, ...condOrigem.params, ...condDestino.params]).then(function (historico) {
             return { alerta: al, historico: historico };
         });
     });

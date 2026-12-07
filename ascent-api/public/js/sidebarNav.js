@@ -113,7 +113,7 @@
       : null;
 
     if (cacheFuncionalidades !== null) {
-      if (cacheFuncionalidades.indexOf(funcionalidade) === -1) {
+      if (!temFuncionalidade(cacheFuncionalidades, funcionalidade)) {
         alert("Você não tem permissão para acessar esta página.");
         window.location.href = "acessoRapido.html";
       }

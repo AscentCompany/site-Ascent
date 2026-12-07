@@ -1,4 +1,5 @@
 var graficosModel = require("../models/graficosModel");
+var { resolverJanela } = require("../utils/janelaAnalise");
 
 function buscarInformativoRotas(req, res) {
     let idCompanhia = Number(req.params.idCompanhia);
@@ -10,21 +11,23 @@ function buscarInformativoRotas(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
-    graficosModel.obterInformativoRotas(idCompanhia, anoReferencia)
+    graficosModel.obterInformativoRotas(idCompanhia, janelaInfo)
         .then(function (resultado) {
             let rotas = resultado.map(function (registro) {
-                let totalPassageiros = Number(registro.totalPassageiros);
-                let totalAssentos = Number(registro.totalAssentos);
-
+                let totalPassageiros = Number(registro.totalPassageiros) || 0;
+                let totalAssentos = Number(registro.totalAssentos) || 0;
                 return {
                     rota: registro.rota,
                     nomeCompletoRota: registro.nomeCompletoRota,
-                    quantidadeVoos: Number(registro.quantidadeVoos),
-                    taxaOcupacao: (totalPassageiros / totalAssentos) * 100,
+                    quantidadeVoos: Number(registro.quantidadeVoos) || 0,
+                    taxaOcupacao: totalAssentos > 0
+                        ? (totalPassageiros / totalAssentos) * 100
+                        : 0,
                     totalPassageiros: totalPassageiros,
-                    totalAssentos: totalAssentos
+                    totalAssentos: totalAssentos,
+                    pertenceCompanhia: Number(registro.voosCompanhia) > 0
                 };
             });
 
@@ -38,28 +41,64 @@ function buscarInformativoRotas(req, res) {
                 ? (totalPassageiros / totalAssentos) * 100
                 : null;
 
-            let maiorOcupacao = rotas.slice().sort(function (a, b) {
+            let rotasRanking = [];
+            for (let i = 0; i < rotas.length; i++) {
+                if (rotas[i].quantidadeVoos >= 5) {
+                    rotasRanking.push(rotas[i]);
+                }
+            }
+            if (rotasRanking.length === 0) {
+                rotasRanking = rotas;
+            }
+
+            let ordenadas = rotasRanking.slice().sort(function (a, b) {
                 return b.taxaOcupacao - a.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
-            let menorOcupacao = rotas.slice().sort(function (a, b) {
+
+            let qtdMaiores = 5;
+            if (ordenadas.length < 10) {
+                qtdMaiores = Math.ceil(ordenadas.length / 2);
+            }
+
+            let rotasMaiorOcupacao = [];
+            for (let i = 0; i < qtdMaiores && i < ordenadas.length; i++) {
+                rotasMaiorOcupacao.push(ordenadas[i]);
+            }
+
+            let restantes = [];
+            for (let i = qtdMaiores; i < ordenadas.length; i++) {
+                restantes.push(ordenadas[i]);
+            }
+            restantes.sort(function (a, b) {
                 return a.taxaOcupacao - b.taxaOcupacao || a.rota.localeCompare(b.rota);
             });
+
+            let rotasMenorOcupacao = [];
+            for (let i = 0; i < 5 && i < restantes.length; i++) {
+                rotasMenorOcupacao.push(restantes[i]);
+            }
+
+            let totalRotasSubutilizadas = 0;
+            let totalRotasGargaloDemanda = 0;
+            for (let i = 0; i < rotasRanking.length; i++) {
+                if (taxaOcupacaoMedia !== null && rotasRanking[i].taxaOcupacao < taxaOcupacaoMedia) {
+                    totalRotasSubutilizadas++;
+                }
+                if (rotasRanking[i].taxaOcupacao <= 50) {
+                    totalRotasGargaloDemanda++;
+                }
+            }
 
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
-                    rotasMaiorOcupacao: maiorOcupacao.slice(0, 5),
-                    rotasMenorOcupacao: menorOcupacao.slice(0, 5),
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
+                    rotasMaiorOcupacao: rotasMaiorOcupacao,
+                    rotasMenorOcupacao: rotasMenorOcupacao,
                     taxaOcupacaoMedia: taxaOcupacaoMedia,
-                    totalRotasSubutilizadas: taxaOcupacaoMedia === null
-                        ? 0
-                        : rotas.filter(function (rota) {
-                            return rota.taxaOcupacao < taxaOcupacaoMedia;
-                        }).length,
-                    totalRotasGargaloDemanda: rotas.filter(function (rota) {
-                        return rota.taxaOcupacao <= 50;
-                    }).length
+                    totalRotasSubutilizadas: totalRotasSubutilizadas,
+                    totalRotasGargaloDemanda: totalRotasGargaloDemanda
                 }
             });
         })
@@ -83,11 +122,11 @@ function buscarGraficosOperacoes(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
     Promise.all([
-        graficosModel.obterPontosCapacidadeOcupacao(idCompanhia, anoReferencia),
-        graficosModel.obterMediasMensaisProcura(idCompanhia, anoReferencia)
+        graficosModel.obterPontosCapacidadeOcupacao(idCompanhia, janelaInfo),
+        graficosModel.obterMediasMensaisProcura(idCompanhia, janelaInfo)
     ])
         .then(function (resultados) {
             let pontosMercado = [];
@@ -136,7 +175,8 @@ function buscarGraficosOperacoes(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
                     dispersaoCapacidade: {
                         companhia: pontosCompanhia,
                         mercado: pontosMercado
@@ -169,12 +209,12 @@ function buscarGraficosRotas(req, res) {
         });
     }
 
-    let anoReferencia = new Date().getFullYear() - 1;
+    let janelaInfo = resolverJanela(req.query.janela);
 
     Promise.all([
-        graficosModel.obterDemandaMensalPorTipo(idCompanhia, anoReferencia),
-        graficosModel.obterDemandaHorarioPorTipo(idCompanhia, anoReferencia),
-        graficosModel.obterDemandaPorRota(idCompanhia, anoReferencia)
+        graficosModel.obterDemandaMensalPorTipo(idCompanhia, janelaInfo),
+        graficosModel.obterDemandaHorarioPorTipo(idCompanhia, janelaInfo),
+        graficosModel.obterDemandaPorRota(idCompanhia, janelaInfo)
     ])
         .then(function (resultados) {
             let comerciaisMes = new Array(12).fill(0);
@@ -203,7 +243,7 @@ function buscarGraficosRotas(req, res) {
 
             let rotas = resultados[2].map(function (registro) {
                 return {
-                    rota: registro.rotaIcao,
+                    rota: registro.rota,
                     nomeCompletoRota: registro.nomeCompletoRota,
                     quantidadeVoos: Number(registro.quantidadeVoos) || 0,
                     totalPassageiros: Number(registro.totalPassageiros) || 0
@@ -213,7 +253,8 @@ function buscarGraficosRotas(req, res) {
             res.json({
                 sucesso: true,
                 dados: {
-                    anoReferencia: anoReferencia,
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
                     demandaMensal: {
                         comerciais: comerciaisMes,
                         turisticos: turisticosMes
