@@ -21,6 +21,14 @@ body.menu-fechado .recomendacoes-main {
   margin-bottom: 24px;
 }
 
+.recomendacoes-topo-linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 /* Botão voltar */
 .btn-voltar {
   display: inline-flex;
@@ -150,11 +158,43 @@ body.menu-fechado .recomendacoes-main {
   min-width: 0;
 }
 
-.rec-titulo {
+.rec-titulo-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.col-rec .rec-titulo {
   font-size: 13.5px;
   font-weight: 800;
   color: #1f242e;
   line-height: 1.3;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+.rec-origem-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  line-height: 1.2;
+}
+
+.rec-origem-tag.origem-operacoes {
+  background: #fff2e8;
+  color: var(--orange);
+}
+
+.rec-origem-tag.origem-rotas {
+  background: #eef2f6;
+  color: #475569;
 }
 
 .rec-desc {

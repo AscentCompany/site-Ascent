@@ -151,50 +151,13 @@
       <div class="card card-recomendacoes">
         <div class="recomendacoes-header">
           <div class="recomendacoes-titulo">
-            <span>Painel de Recomendações</span>
+            <span id="titulo-painel-recomendacoes">Painel de Recomendações</span>
           </div>
           <a href="./centralRecomendacoes.html" class="recomendacoes-link">Ver todas</a>
         </div>
 
         <div class="recomendacoes-grid" id="lista-recomendacoes">
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Reforçar GRU - GIG em junho</span>
-                <span class="rec-sub">demanda 14% acima da média</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-alta">Alta</span>
-          </div>
-
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Revisar frequência para VIX (Vitória)</span>
-                <span class="rec-sub">queda de 15% na procura</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-media">Média</span>
-          </div>
-
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Ampliar voos turísticos em julho</span>
-                <span class="rec-sub">pico de procura</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-baixa">Baixa</span>
-          </div>
+          <div class="recomendacao-estado">Carregando recomendações...</div>
         </div>
       </div>
     </section>
@@ -233,6 +196,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="/js/filtroDashboard.js"></script>
+<script src="/js/recomendacoes.js"></script>
 <script src="/js/graficosRotas.js"></script>
 <script>
 
@@ -592,10 +556,12 @@
   }
 
   carregarKpisRotas();
+  RecomendacoesAscent.carregarPainel('rotas');
 
   if (window.FiltroDashboard) {
     FiltroDashboard.inicializar(function () {
       carregarKpisRotas();
+      RecomendacoesAscent.carregarPainel('rotas');
       carregarGraficosRotas();
     });
   }
@@ -614,7 +580,7 @@
     }
 
     document.addEventListener('click', function (evento) {
-      let alvo = evento.target.closest('.kpi-coluna-nome[title], .kpi-rodape-coluna[title]');
+      let alvo = evento.target.closest('.kpi-coluna-nome[title], .kpi-rodape-coluna[title], .rec-titulo[title], .rec-sub[title]');
       if (!alvo || !alvo.getAttribute('title')) {
         fecharBalao();
         return;

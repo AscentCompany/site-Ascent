@@ -1,30 +1,79 @@
 var database = require("../../database/config");
 var { resolverJanela, montarFiltroData, CONDICAO_VOO_PASSAGEIROS } = require("../utils/janelaAnalise");
 
-// Totais de passageiros/assentos da companhia na janela (partidas), sempre retornando a companhia
-function montarSqlOcupacaoCompanhia(clausulaData) {
-    return `
-        SELECT
-            c.idCompanhia,
-            c.nomeCompanhia,
-            COALESCE(dados.totalPassageiros, 0) AS totalPassageiros,
-            COALESCE(dados.totalAssentos, 0) AS totalAssentos,
-            (dados.totalPassageiros / NULLIF(dados.totalAssentos, 0)) * 100 AS taxaOcupacao
-        FROM companhia c
-        LEFT JOIN (
+const TTL_CACHE_KPI_MS = 15 * 60 * 1000;
+let cacheKpis = new Map();
+
+function executarComCacheKpi(chave, carregarFn) {
+    let agora = Date.now();
+    let registro = cacheKpis.get(chave);
+
+    if (registro) {
+        if (registro.promessa) {
+            return registro.promessa;
+        }
+        if (agora < registro.expiraEm) {
+            return Promise.resolve(registro.dados);
+        }
+    }
+
+    let promessa = Promise.resolve()
+        .then(carregarFn)
+        .then(function (dados) {
+            cacheKpis.set(chave, {
+                dados: dados,
+                expiraEm: Date.now() + TTL_CACHE_KPI_MS,
+                promessa: null
+            });
+            return dados;
+        })
+        .catch(function (erro) {
+            cacheKpis.delete(chave);
+            throw erro;
+        });
+
+    cacheKpis.set(chave, {
+        dados: null,
+        expiraEm: 0,
+        promessa: promessa
+    });
+
+    return promessa;
+}
+
+// Resumo único de ocupação agrupado por companhia na janela:
+// alimenta simultaneamente Benchmark, Taxa de Ocupação Média e Recomendações com 1 só query.
+function obterResumoOcupacaoPorCompanhia(janelaInfo) {
+    let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `resumoOcupacao:${janelaInfo.codigo}`;
+
+    return executarComCacheKpi(chave, function () {
+        let sql = `
             SELECT
-                SUM(v.qtdPassageiros) AS totalPassageiros,
-                SUM(av.numAssentos) AS totalAssentos
-            FROM voo v
-            STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE v.fkCompanhia = ?
-              ${clausulaData}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-              AND av.numAssentos > 0
-        ) dados ON 1 = 1
-        WHERE c.idCompanhia = ?;
-    `;
+                c.idCompanhia,
+                c.nomeCompanhia,
+                COALESCE(voos.totalPassageiros, 0) AS totalPassageiros,
+                COALESCE(voos.totalAssentos, 0) AS totalAssentos,
+                (voos.totalPassageiros / NULLIF(voos.totalAssentos, 0)) * 100 AS taxaOcupacao
+            FROM companhia c
+            LEFT JOIN (
+                SELECT
+                    v.fkCompanhia,
+                    SUM(v.qtdPassageiros) AS totalPassageiros,
+                    SUM(av.numAssentos) AS totalAssentos
+                FROM aeroportoDirecao ad
+                STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+                STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                WHERE ad.direcao = 'Partida'
+                  ${filtro.clausula}
+                  AND ${CONDICAO_VOO_PASSAGEIROS}
+                  AND av.numAssentos > 0
+                GROUP BY v.fkCompanhia
+            ) voos ON voos.fkCompanhia = c.idCompanhia;
+        `;
+
+        return database.executar(sql, [...filtro.params], { logResultados: false });
+    });
 }
 
 function obterBenchmarkOcupacao(idCompanhia, janela) {
@@ -34,58 +83,93 @@ function obterBenchmarkOcupacao(idCompanhia, janela) {
     }
 
     let janelaInfo = resolverJanela(janela);
-    let filtro = montarFiltroData("ad.dia", janelaInfo);
 
-    let sqlBenchmark = `
-        SELECT
-            c.idCompanhia,
-            c.nomeCompanhia,
-            voos.totalPassageiros,
-            voos.totalAssentos,
-            (voos.totalPassageiros / NULLIF(voos.totalAssentos, 0)) * 100 AS taxaOcupacao
-        FROM (
-            SELECT
-                v.fkCompanhia,
-                SUM(v.qtdPassageiros) AS totalPassageiros,
-                SUM(av.numAssentos) AS totalAssentos
-            FROM aeroportoDirecao ad
-            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE ad.direcao = 'Partida'
-              ${filtro.clausula}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-              AND av.numAssentos > 0
-            GROUP BY v.fkCompanhia
-        ) voos
-        JOIN companhia c ON c.idCompanhia = voos.fkCompanhia
-        ORDER BY taxaOcupacao DESC
-        LIMIT 1;
-    `;
+    return obterResumoOcupacaoPorCompanhia(janelaInfo).then(function (linhas) {
+        let benchmark = null;
+        let suaCompanhia = null;
 
-    let sqlSuaCompanhia = montarSqlOcupacaoCompanhia(filtro.clausula);
-
-    let resposta = {
-        janela: janelaInfo.codigo,
-        anoReferencia: janelaInfo.rotulo,
-        benchmark: null,
-        suaCompanhia: null
-    };
-
-    return database.executar(sqlBenchmark, [...filtro.params])
-        .then(function (resultadoBenchmark) {
-            if (resultadoBenchmark.length > 0) {
-                resposta.benchmark = resultadoBenchmark[0];
+        for (let i = 0; i < linhas.length; i++) {
+            let item = linhas[i];
+            if (Number(item.idCompanhia) === id) {
+                suaCompanhia = {
+                    idCompanhia: item.idCompanhia,
+                    nomeCompanhia: item.nomeCompanhia,
+                    totalPassageiros: Number(item.totalPassageiros) || 0,
+                    totalAssentos: Number(item.totalAssentos) || 0,
+                    taxaOcupacao: item.taxaOcupacao !== null && item.taxaOcupacao !== undefined
+                        ? Number(item.taxaOcupacao)
+                        : null
+                };
             }
 
-            return database.executar(sqlSuaCompanhia, [id, ...filtro.params, id]);
-        })
-        .then(function (resultadoSuaCompanhia) {
-            if (resultadoSuaCompanhia.length > 0) {
-                resposta.suaCompanhia = resultadoSuaCompanhia[0];
+            if (Number(item.totalAssentos) > 0 && item.taxaOcupacao !== null && item.taxaOcupacao !== undefined) {
+                if (!benchmark || Number(item.taxaOcupacao) > Number(benchmark.taxaOcupacao)) {
+                    benchmark = {
+                        idCompanhia: item.idCompanhia,
+                        nomeCompanhia: item.nomeCompanhia,
+                        totalPassageiros: Number(item.totalPassageiros) || 0,
+                        totalAssentos: Number(item.totalAssentos) || 0,
+                        taxaOcupacao: Number(item.taxaOcupacao)
+                    };
+                }
             }
+        }
 
-            return resposta;
-        });
+        return {
+            janela: janelaInfo.codigo,
+            anoReferencia: janelaInfo.rotulo,
+            benchmark: benchmark,
+            suaCompanhia: suaCompanhia
+        };
+    });
+}
+
+function obterTaxaOcupacaoMedia(idCompanhia, janela) {
+    let id = Number(idCompanhia);
+    if (isNaN(id) || id <= 0 || id % 1 !== 0) {
+        id = 0;
+    }
+
+    let janelaInfo = resolverJanela(janela);
+
+    return obterResumoOcupacaoPorCompanhia(janelaInfo).then(function (linhas) {
+        let totalPassageirosMercado = 0;
+        let totalAssentosMercado = 0;
+        let suaCompanhia = null;
+
+        for (let i = 0; i < linhas.length; i++) {
+            let item = linhas[i];
+            totalPassageirosMercado += Number(item.totalPassageiros) || 0;
+            totalAssentosMercado += Number(item.totalAssentos) || 0;
+
+            if (Number(item.idCompanhia) === id) {
+                let taxaComp = item.taxaOcupacao !== null && item.taxaOcupacao !== undefined
+                    ? Number(item.taxaOcupacao)
+                    : null;
+                suaCompanhia = {
+                    idCompanhia: item.idCompanhia,
+                    nomeCompanhia: item.nomeCompanhia,
+                    totalPassageiros: Number(item.totalPassageiros) || 0,
+                    totalAssentos: Number(item.totalAssentos) || 0,
+                    taxaOcupacao: taxaComp,
+                    taxaOcupacaoCompanhia: taxaComp
+                };
+            }
+        }
+
+        let taxaOcupacaoMercado = totalAssentosMercado > 0
+            ? (totalPassageirosMercado / totalAssentosMercado) * 100
+            : null;
+
+        return {
+            janela: janelaInfo.codigo,
+            anoReferencia: janelaInfo.rotulo,
+            taxaOcupacaoMercado: taxaOcupacaoMercado,
+            totalPassageirosMercado: totalPassageirosMercado,
+            totalAssentosMercado: totalAssentosMercado,
+            suaCompanhia: suaCompanhia
+        };
+    });
 }
 
 function obterVolumeMedioPassageiros(idCompanhia, janela) {
@@ -96,61 +180,39 @@ function obterVolumeMedioPassageiros(idCompanhia, janela) {
 
     let janelaInfo = resolverJanela(janela);
     let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `volumeMedio:${id}:${janelaInfo.codigo}`;
 
-    let sqlMercado = `
-        SELECT
-            AVG(v.qtdPassageiros) AS mediaMercado,
-            COALESCE(SUM(v.qtdPassageiros), 0) AS totalPassageiros,
-            COUNT(*) AS totalVoos
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        WHERE ad.direcao = 'Partida'
-          ${filtro.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS};
-    `;
+    return executarComCacheKpi(chave, function () {
+        let sql = `
+            SELECT
+                AVG(v.qtdPassageiros) AS mediaMercado,
+                COALESCE(SUM(v.qtdPassageiros), 0) AS totalPassageirosMercado,
+                COUNT(*) AS totalVoosMercado,
+                AVG(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE NULL END) AS mediaCompanhia,
+                COALESCE(SUM(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE 0 END), 0) AS totalPassageirosCompanhia,
+                COALESCE(SUM(CASE WHEN v.fkCompanhia = ? THEN 1 ELSE 0 END), 0) AS totalVoosCompanhia
+            FROM aeroportoDirecao ad
+            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+            WHERE ad.direcao = 'Partida'
+              ${filtro.clausula}
+              AND ${CONDICAO_VOO_PASSAGEIROS};
+        `;
 
-    let sqlCompanhia = `
-        SELECT
-            AVG(v.qtdPassageiros) AS mediaCompanhia,
-            COALESCE(SUM(v.qtdPassageiros), 0) AS totalPassageiros,
-            COUNT(*) AS totalVoos
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-        WHERE v.fkCompanhia = ?
-          ${filtro.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS};
-    `;
-
-    let resposta = {
-        janela: janelaInfo.codigo,
-        anoReferencia: janelaInfo.rotulo,
-        mediaMercado: null,
-        mediaCompanhia: null,
-        totalPassageirosMercado: 0,
-        totalVoosMercado: 0,
-        totalPassageirosCompanhia: 0,
-        totalVoosCompanhia: 0
-    };
-
-    return database.executar(sqlMercado, [...filtro.params])
-        .then(function (resultadoMercado) {
-            if (resultadoMercado.length > 0) {
-                resposta.mediaMercado = resultadoMercado[0].mediaMercado;
-                resposta.totalPassageirosMercado = Number(resultadoMercado[0].totalPassageiros) || 0;
-                resposta.totalVoosMercado = Number(resultadoMercado[0].totalVoos) || 0;
-            }
-
-            return database.executar(sqlCompanhia, [id, ...filtro.params]);
-        })
-        .then(function (resultadoCompanhia) {
-            if (resultadoCompanhia.length > 0) {
-                resposta.mediaCompanhia = resultadoCompanhia[0].mediaCompanhia;
-                resposta.totalPassageirosCompanhia = Number(resultadoCompanhia[0].totalPassageiros) || 0;
-                resposta.totalVoosCompanhia = Number(resultadoCompanhia[0].totalVoos) || 0;
-            }
-
-            return resposta;
-        });
+        return database.executar(sql, [id, id, id, ...filtro.params], { logResultados: false })
+            .then(function (resultado) {
+                let row = resultado.length > 0 ? resultado[0] : {};
+                return {
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
+                    mediaMercado: row.mediaMercado !== undefined ? row.mediaMercado : null,
+                    mediaCompanhia: row.mediaCompanhia !== undefined ? row.mediaCompanhia : null,
+                    totalPassageirosMercado: Number(row.totalPassageirosMercado) || 0,
+                    totalVoosMercado: Number(row.totalVoosMercado) || 0,
+                    totalPassageirosCompanhia: Number(row.totalPassageirosCompanhia) || 0,
+                    totalVoosCompanhia: Number(row.totalVoosCompanhia) || 0
+                };
+            });
+    });
 }
 
 function obterMesMaiorProcura(janela, idCompanhia) {
@@ -161,159 +223,116 @@ function obterMesMaiorProcura(janela, idCompanhia) {
 
     let janelaInfo = resolverJanela(janela);
     let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `mesMaiorOcupacao:${id}:${janelaInfo.codigo}`;
 
-    let sqlMesesMercado = `
-        SELECT
-            MONTH(ad.dia) AS mes,
-            SUM(v.qtdPassageiros) AS totalPassageiros,
-            SUM(av.numAssentos) AS totalAssentos,
-            (SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0)) * 100 AS taxaOcupacao
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-        WHERE ad.direcao = 'Partida'
-          ${filtro.clausula}
-          AND ad.dia IS NOT NULL
-          AND ${CONDICAO_VOO_PASSAGEIROS}
-          AND av.numAssentos > 0
-        GROUP BY MONTH(ad.dia)
-        ORDER BY taxaOcupacao DESC;
-    `;
+    return executarComCacheKpi(chave, function () {
+        let sqlUnificado = `
+            SELECT
+                MONTH(ad.dia) AS mes,
+                SUM(v.qtdPassageiros) AS passMercado,
+                SUM(av.numAssentos) AS assentosMercado,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE 0 END) AS passCompanhia,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN av.numAssentos ELSE 0 END) AS assentosCompanhia
+            FROM aeroportoDirecao ad
+            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+            WHERE ad.direcao = 'Partida'
+              ${filtro.clausula}
+              AND ad.dia IS NOT NULL
+              AND ${CONDICAO_VOO_PASSAGEIROS}
+              AND av.numAssentos > 0
+            GROUP BY MONTH(ad.dia);
+        `;
 
-    let sqlMesesCompanhia = `
-        SELECT
-            MONTH(ad.dia) AS mes,
-            SUM(v.qtdPassageiros) AS totalPassageiros,
-            SUM(av.numAssentos) AS totalAssentos,
-            (SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0)) * 100 AS taxaOcupacao
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-        WHERE v.fkCompanhia = ?
-          ${filtro.clausula}
-          AND ad.dia IS NOT NULL
-          AND ${CONDICAO_VOO_PASSAGEIROS}
-          AND av.numAssentos > 0
-        GROUP BY MONTH(ad.dia)
-        ORDER BY taxaOcupacao DESC;
-    `;
+        let resposta = {
+            janela: janelaInfo.codigo,
+            anoAnalisado: janelaInfo.rotulo,
+            anoReferencia: janelaInfo.rotulo,
+            meses: [],
+            mesesCompanhia: [],
+            mesAnoAnterior: null
+        };
 
-    let resposta = {
-        janela: janelaInfo.codigo,
-        anoAnalisado: janelaInfo.rotulo,
-        anoReferencia: janelaInfo.rotulo,
-        meses: [],
-        mesesCompanhia: [],
-        mesAnoAnterior: null
-    };
+        return database.executar(sqlUnificado, [id, id, ...filtro.params], { logResultados: false })
+            .then(function (linhas) {
+                let mesesMercado = [];
+                let mesesComp = [];
 
-    let promessaCompanhia = id > 0
-        ? database.executar(sqlMesesCompanhia, [id, ...filtro.params])
-        : Promise.resolve([]);
+                for (let i = 0; i < linhas.length; i++) {
+                    let r = linhas[i];
+                    let mesNum = Number(r.mes);
+                    let passMerc = Number(r.passMercado) || 0;
+                    let assMerc = Number(r.assentosMercado) || 0;
 
-    return Promise.all([
-        database.executar(sqlMesesMercado, [...filtro.params]),
-        promessaCompanhia
-    ])
-        .then(function (resultados) {
-            let resultadoMeses = resultados[0];
-            resposta.meses = resultadoMeses;
-            resposta.mesesCompanhia = resultados[1] || [];
+                    if (assMerc > 0) {
+                        mesesMercado.push({
+                            mes: mesNum,
+                            totalPassageiros: passMerc,
+                            totalAssentos: assMerc,
+                            taxaOcupacao: (passMerc / assMerc) * 100
+                        });
+                    }
 
-            if (resultadoMeses.length === 0 || !janelaInfo.ehAnoUnico) {
-                return [];
-            }
+                    if (id > 0) {
+                        let passComp = Number(r.passCompanhia) || 0;
+                        let assComp = Number(r.assentosCompanhia) || 0;
+                        if (assComp > 0) {
+                            mesesComp.push({
+                                mes: mesNum,
+                                totalPassageiros: passComp,
+                                totalAssentos: assComp,
+                                taxaOcupacao: (passComp / assComp) * 100
+                            });
+                        }
+                    }
+                }
 
-            let mesCampeao = Number(resultadoMeses[0].mes);
-            if (isNaN(mesCampeao) || mesCampeao < 1 || mesCampeao > 12) {
-                return [];
-            }
+                mesesMercado.sort(function (a, b) { return b.taxaOcupacao - a.taxaOcupacao; });
+                mesesComp.sort(function (a, b) { return b.taxaOcupacao - a.taxaOcupacao; });
 
-            let anoAnterior = janelaInfo.anoFim - 1;
-            let mesFormatado = String(mesCampeao).padStart(2, "0");
-            let dataMesAnterior = `${anoAnterior}-${mesFormatado}-01`;
+                resposta.meses = mesesMercado;
+                resposta.mesesCompanhia = mesesComp;
 
-            let sqlMesAnoAnterior = `
-                SELECT
-                    YEAR(ad.dia) AS ano,
-                    SUM(v.qtdPassageiros) AS totalPassageiros,
-                    SUM(av.numAssentos) AS totalAssentos,
-                    (SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0)) * 100 AS taxaOcupacao
-                FROM aeroportoDirecao ad
-                STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-                STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-                WHERE ad.direcao = 'Partida'
-                  AND ad.dia >= ?
-                  AND ad.dia < DATE_ADD(?, INTERVAL 1 MONTH)
-                  AND ad.dia IS NOT NULL
-                  AND ${CONDICAO_VOO_PASSAGEIROS}
-                  AND av.numAssentos > 0
-                GROUP BY YEAR(ad.dia);
-            `;
+                if (mesesMercado.length === 0 || !janelaInfo.ehAnoUnico) {
+                    return [];
+                }
 
-            return database.executar(sqlMesAnoAnterior, [dataMesAnterior, dataMesAnterior]);
-        })
-        .then(function (resultadoAnoAnterior) {
-            if (resultadoAnoAnterior.length > 0) {
-                resposta.mesAnoAnterior = resultadoAnoAnterior[0];
-            }
-            return resposta;
-        });
-}
+                let mesCampeao = Number(mesesMercado[0].mes);
+                if (isNaN(mesCampeao) || mesCampeao < 1 || mesCampeao > 12) {
+                    return [];
+                }
 
-function obterTaxaOcupacaoMedia(idCompanhia, janela) {
-    let id = Number(idCompanhia);
-    if (isNaN(id) || id <= 0 || id % 1 !== 0) {
-        id = 0;
-    }
+                let anoAnterior = janelaInfo.anoFim - 1;
+                let mesFormatado = String(mesCampeao).padStart(2, "0");
+                let dataMesAnterior = `${anoAnterior}-${mesFormatado}-01`;
 
-    let janelaInfo = resolverJanela(janela);
-    let filtro = montarFiltroData("ad.dia", janelaInfo);
+                let sqlMesAnoAnterior = `
+                    SELECT
+                        YEAR(ad.dia) AS ano,
+                        SUM(v.qtdPassageiros) AS totalPassageiros,
+                        SUM(av.numAssentos) AS totalAssentos,
+                        (SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0)) * 100 AS taxaOcupacao
+                    FROM aeroportoDirecao ad
+                    STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+                    STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                    WHERE ad.direcao = 'Partida'
+                      AND ad.dia >= ?
+                      AND ad.dia < DATE_ADD(?, INTERVAL 1 MONTH)
+                      AND ad.dia IS NOT NULL
+                      AND ${CONDICAO_VOO_PASSAGEIROS}
+                      AND av.numAssentos > 0
+                    GROUP BY YEAR(ad.dia);
+                `;
 
-    let sqlMercado = `
-        SELECT
-            COALESCE(SUM(v.qtdPassageiros), 0) AS totalPassageiros,
-            COALESCE(SUM(av.numAssentos), 0) AS totalAssentos,
-            (SUM(v.qtdPassageiros) / NULLIF(SUM(av.numAssentos), 0)) * 100 AS taxaOcupacaoMercado
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-        WHERE ad.direcao = 'Partida'
-          ${filtro.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS}
-          AND av.numAssentos > 0;
-    `;
-
-    let sqlCompanhia = montarSqlOcupacaoCompanhia(filtro.clausula);
-
-    let resposta = {
-        janela: janelaInfo.codigo,
-        anoReferencia: janelaInfo.rotulo,
-        taxaOcupacaoMercado: null,
-        totalPassageirosMercado: 0,
-        totalAssentosMercado: 0,
-        suaCompanhia: null
-    };
-
-    return database.executar(sqlMercado, [...filtro.params])
-        .then(function (resultadoMercado) {
-            if (resultadoMercado.length > 0) {
-                resposta.taxaOcupacaoMercado = resultadoMercado[0].taxaOcupacaoMercado;
-                resposta.totalPassageirosMercado = Number(resultadoMercado[0].totalPassageiros) || 0;
-                resposta.totalAssentosMercado = Number(resultadoMercado[0].totalAssentos) || 0;
-            }
-
-            return database.executar(sqlCompanhia, [id, ...filtro.params, id]);
-        })
-        .then(function (resultadoCompanhia) {
-            if (resultadoCompanhia.length > 0) {
-                let linha = resultadoCompanhia[0];
-                linha.taxaOcupacaoCompanhia = linha.taxaOcupacao;
-                resposta.suaCompanhia = linha;
-            }
-
-            return resposta;
-        });
+                return database.executar(sqlMesAnoAnterior, [dataMesAnterior, dataMesAnterior], { logResultados: false });
+            })
+            .then(function (resultadoAnoAnterior) {
+                if (resultadoAnoAnterior.length > 0) {
+                    resposta.mesAnoAnterior = resultadoAnoAnterior[0];
+                }
+                return resposta;
+            });
+    });
 }
 
 function montarRotaIncidenciaItem(rotaRow, totalVoos) {
@@ -341,113 +360,147 @@ function montarRotaIncidenciaItem(rotaRow, totalVoos) {
     };
 }
 
+function enriquecerRotaComAeroportos(melhorRota, mapaAeroportos) {
+    if (!melhorRota) {
+        return null;
+    }
+    let orig = mapaAeroportos[melhorRota.idOrigem] || { nome: `Aeroporto ${melhorRota.idOrigem}` };
+    let dest = mapaAeroportos[melhorRota.idDestino] || { nome: `Aeroporto ${melhorRota.idDestino}` };
+
+    return {
+        idOrigem: melhorRota.idOrigem,
+        idDestino: melhorRota.idDestino,
+        iataOrigem: orig.iata || null,
+        iataDestino: dest.iata || null,
+        icaoOrigem: orig.icao || null,
+        icaoDestino: dest.icao || null,
+        nomeOrigem: orig.nome,
+        nomeDestino: dest.nome,
+        quantidadeVoos: melhorRota.quantidadeVoos,
+        totalPassageiros: melhorRota.totalPassageiros
+    };
+}
+
 function obterRotaMaiorIncidencia(idCompanhia, janela) {
     let id = Number(idCompanhia);
     if (isNaN(id) || id <= 0) id = 0;
 
     let janelaInfo = resolverJanela(janela);
-    let filtroAd = montarFiltroData("ad.dia", janelaInfo);
     let filtroPartida = montarFiltroData("partida.dia", janelaInfo);
+    let chave = `rotaMaiorIncidencia:${id}:${janelaInfo.codigo}`;
 
-    let sqlTotalCompanhia = `
-        SELECT COUNT(DISTINCT v.idVoo) AS totalVoos
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-        WHERE v.fkCompanhia = ?
-          ${filtroAd.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS};
-    `;
-
-    let sqlRotaCompanhia = `
-        SELECT
-            top.idOrigem,
-            top.idDestino,
-            NULLIF(TRIM(origem.iata), '') AS iataOrigem,
-            NULLIF(TRIM(destino.iata), '') AS iataDestino,
-            NULLIF(TRIM(origem.icao), '') AS icaoOrigem,
-            NULLIF(TRIM(destino.icao), '') AS icaoDestino,
-            COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)) AS nomeOrigem,
-            COALESCE(NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto)) AS nomeDestino,
-            top.quantidadeVoos,
-            top.totalPassageiros
-        FROM (
+    return executarComCacheKpi(chave, function () {
+        let sqlRotas = `
             SELECT
                 partida.fkAeroporto AS idOrigem,
                 chegada.fkAeroporto AS idDestino,
-                COUNT(DISTINCT v.idVoo) AS quantidadeVoos,
-                SUM(v.qtdPassageiros) AS totalPassageiros
-            FROM voo v
-            STRAIGHT_JOIN aeroportoDirecao partida ON partida.fkVoo = v.idVoo AND partida.direcao = 'Partida'
-            STRAIGHT_JOIN aeroportoDirecao chegada ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
-            WHERE v.fkCompanhia = ?
-              ${filtroPartida.clausula}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-            GROUP BY partida.fkAeroporto, chegada.fkAeroporto
-            ORDER BY quantidadeVoos DESC, totalPassageiros DESC
-            LIMIT 1
-        ) top
-        JOIN aeroporto origem ON origem.idAeroporto = top.idOrigem
-        JOIN aeroporto destino ON destino.idAeroporto = top.idDestino;
-    `;
-
-    let sqlTotalMercado = `
-        SELECT COUNT(*) AS totalVoos
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        WHERE ad.direcao = 'Partida'
-          ${filtroAd.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS};
-    `;
-
-    let sqlRotaMercado = `
-        SELECT
-            top.idOrigem,
-            top.idDestino,
-            NULLIF(TRIM(origem.iata), '') AS iataOrigem,
-            NULLIF(TRIM(destino.iata), '') AS iataDestino,
-            NULLIF(TRIM(origem.icao), '') AS icaoOrigem,
-            NULLIF(TRIM(destino.icao), '') AS icaoDestino,
-            COALESCE(NULLIF(TRIM(origem.nomeAeroporto), ''), NULLIF(TRIM(origem.municipio), ''), CONCAT('Aeroporto ', origem.idAeroporto)) AS nomeOrigem,
-            COALESCE(NULLIF(TRIM(destino.nomeAeroporto), ''), NULLIF(TRIM(destino.municipio), ''), CONCAT('Aeroporto ', destino.idAeroporto)) AS nomeDestino,
-            top.quantidadeVoos,
-            top.totalPassageiros
-        FROM (
-            SELECT
-                partida.fkAeroporto AS idOrigem,
-                chegada.fkAeroporto AS idDestino,
-                COUNT(*) AS quantidadeVoos,
-                SUM(v.qtdPassageiros) AS totalPassageiros
+                COUNT(*) AS voosMercado,
+                SUM(v.qtdPassageiros) AS passMercado,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN 1 ELSE 0 END) AS voosCompanhia,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE 0 END) AS passCompanhia
             FROM aeroportoDirecao partida
             STRAIGHT_JOIN voo v ON v.idVoo = partida.fkVoo
-            STRAIGHT_JOIN aeroportoDirecao chegada ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
+            STRAIGHT_JOIN aeroportoDirecao chegada
+                ON chegada.fkVoo = v.idVoo AND chegada.direcao = 'Destino'
             WHERE partida.direcao = 'Partida'
               ${filtroPartida.clausula}
               AND ${CONDICAO_VOO_PASSAGEIROS}
-            GROUP BY partida.fkAeroporto, chegada.fkAeroporto
-            ORDER BY quantidadeVoos DESC, totalPassageiros DESC
-            LIMIT 1
-        ) top
-        JOIN aeroporto origem ON origem.idAeroporto = top.idOrigem
-        JOIN aeroporto destino ON destino.idAeroporto = top.idDestino;
-    `;
+            GROUP BY partida.fkAeroporto, chegada.fkAeroporto;
+        `;
 
-    return Promise.all([
-        database.executar(sqlTotalCompanhia, [id, ...filtroAd.params]),
-        database.executar(sqlRotaCompanhia, [id, ...filtroPartida.params]),
-        database.executar(sqlTotalMercado, [...filtroAd.params]),
-        database.executar(sqlRotaMercado, [...filtroPartida.params])
-    ]).then(function (resultados) {
-        let totalComp = resultados[0].length > 0 ? Number(resultados[0][0].totalVoos) || 0 : 0;
-        let rotaCompRow = resultados[1].length > 0 ? resultados[1][0] : null;
-        let totalMerc = resultados[2].length > 0 ? Number(resultados[2][0].totalVoos) || 0 : 0;
-        let rotaMercRow = resultados[3].length > 0 ? resultados[3][0] : null;
+        return database.executar(sqlRotas, [id, id, ...filtroPartida.params], { logResultados: false })
+            .then(function (linhas) {
+                let totalMerc = 0;
+                let totalComp = 0;
+                let melhorMerc = null;
+                let melhorComp = null;
 
-        return {
-            janela: janelaInfo.codigo,
-            anoReferencia: janelaInfo.rotulo,
-            suaCompanhia: montarRotaIncidenciaItem(rotaCompRow, totalComp),
-            mercado: montarRotaIncidenciaItem(rotaMercRow, totalMerc)
-        };
+                for (let i = 0; i < linhas.length; i++) {
+                    let r = linhas[i];
+                    let vMerc = Number(r.voosMercado) || 0;
+                    let pMerc = Number(r.passMercado) || 0;
+                    let vComp = Number(r.voosCompanhia) || 0;
+                    let pComp = Number(r.passCompanhia) || 0;
+
+                    totalMerc += vMerc;
+                    totalComp += vComp;
+
+                    if (vMerc > 0) {
+                        if (
+                            !melhorMerc ||
+                            vMerc > melhorMerc.quantidadeVoos ||
+                            (vMerc === melhorMerc.quantidadeVoos && pMerc > melhorMerc.totalPassageiros)
+                        ) {
+                            melhorMerc = {
+                                idOrigem: Number(r.idOrigem),
+                                idDestino: Number(r.idDestino),
+                                quantidadeVoos: vMerc,
+                                totalPassageiros: pMerc
+                            };
+                        }
+                    }
+
+                    if (id > 0 && vComp > 0) {
+                        if (
+                            !melhorComp ||
+                            vComp > melhorComp.quantidadeVoos ||
+                            (vComp === melhorComp.quantidadeVoos && pComp > melhorComp.totalPassageiros)
+                        ) {
+                            melhorComp = {
+                                idOrigem: Number(r.idOrigem),
+                                idDestino: Number(r.idDestino),
+                                quantidadeVoos: vComp,
+                                totalPassageiros: pComp
+                            };
+                        }
+                    }
+                }
+
+                let idsAeroportos = [];
+                if (melhorMerc) {
+                    idsAeroportos.push(melhorMerc.idOrigem, melhorMerc.idDestino);
+                }
+                if (melhorComp) {
+                    idsAeroportos.push(melhorComp.idOrigem, melhorComp.idDestino);
+                }
+                idsAeroportos = Array.from(new Set(idsAeroportos));
+
+                if (idsAeroportos.length === 0) {
+                    return {
+                        janela: janelaInfo.codigo,
+                        anoReferencia: janelaInfo.rotulo,
+                        suaCompanhia: montarRotaIncidenciaItem(null, totalComp),
+                        mercado: montarRotaIncidenciaItem(null, totalMerc)
+                    };
+                }
+
+                let placeholders = idsAeroportos.map(function () { return "?"; }).join(", ");
+                let sqlAeroportos = `
+                    SELECT
+                        idAeroporto,
+                        NULLIF(TRIM(iata), '') AS iata,
+                        NULLIF(TRIM(icao), '') AS icao,
+                        COALESCE(NULLIF(TRIM(nomeAeroporto), ''), NULLIF(TRIM(municipio), ''), CONCAT('Aeroporto ', idAeroporto)) AS nome
+                    FROM aeroporto
+                    WHERE idAeroporto IN (${placeholders});
+                `;
+
+                return database.executar(sqlAeroportos, idsAeroportos, { logResultados: false })
+                    .then(function (aeroportos) {
+                        let mapa = Object.create(null);
+                        for (let j = 0; j < aeroportos.length; j++) {
+                            let a = aeroportos[j];
+                            mapa[Number(a.idAeroporto)] = a;
+                        }
+
+                        return {
+                            janela: janelaInfo.codigo,
+                            anoReferencia: janelaInfo.rotulo,
+                            suaCompanhia: montarRotaIncidenciaItem(enriquecerRotaComAeroportos(melhorComp, mapa), totalComp),
+                            mercado: montarRotaIncidenciaItem(enriquecerRotaComAeroportos(melhorMerc, mapa), totalMerc)
+                        };
+                    });
+            });
     });
 }
 
@@ -487,78 +540,98 @@ function obterAeroportoMenorProcura(idCompanhia, janela) {
 
     let janelaInfo = resolverJanela(janela);
     let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `aeroportoMenorProcura:${id}:${janelaInfo.codigo}`;
 
-    let sqlCompanhia = `
-        SELECT
-            top.idAeroporto,
-            NULLIF(TRIM(a.iata), '') AS iata,
-            NULLIF(TRIM(a.icao), '') AS icao,
-            COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
-            top.quantidadeVoos,
-            top.totalPassageiros,
-            top.totalAssentos
-        FROM (
+    return executarComCacheKpi(chave, function () {
+        let sqlUnificado = `
             SELECT
-                ad.fkAeroporto AS idAeroporto,
-                COUNT(*) AS quantidadeVoos,
-                SUM(v.qtdPassageiros) AS totalPassageiros,
-                SUM(av.numAssentos) AS totalAssentos
-            FROM voo v
-            STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE v.fkCompanhia = ?
-              ${filtro.clausula}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-              AND av.numAssentos > 0
-            GROUP BY ad.fkAeroporto
-            ORDER BY totalPassageiros ASC, quantidadeVoos ASC
-            LIMIT 1
-        ) top
-        JOIN aeroporto a ON a.idAeroporto = top.idAeroporto;
-    `;
+                agrupado.idAeroporto,
+                NULLIF(TRIM(a.iata), '') AS iata,
+                NULLIF(TRIM(a.icao), '') AS icao,
+                COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
+                agrupado.voosMercado,
+                agrupado.passMercado,
+                agrupado.assentosMercado,
+                agrupado.voosCompanhia,
+                agrupado.passCompanhia,
+                agrupado.assentosCompanhia
+            FROM (
+                SELECT
+                    ad.fkAeroporto AS idAeroporto,
+                    COUNT(*) AS voosMercado,
+                    SUM(v.qtdPassageiros) AS passMercado,
+                    SUM(av.numAssentos) AS assentosMercado,
+                    SUM(CASE WHEN v.fkCompanhia = ? THEN 1 ELSE 0 END) AS voosCompanhia,
+                    SUM(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE 0 END) AS passCompanhia,
+                    SUM(CASE WHEN v.fkCompanhia = ? THEN av.numAssentos ELSE 0 END) AS assentosCompanhia
+                FROM aeroportoDirecao ad
+                STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+                STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
+                WHERE ad.direcao = 'Partida'
+                  ${filtro.clausula}
+                  AND ${CONDICAO_VOO_PASSAGEIROS}
+                  AND av.numAssentos > 0
+                GROUP BY ad.fkAeroporto
+            ) agrupado
+            JOIN aeroporto a ON a.idAeroporto = agrupado.idAeroporto;
+        `;
 
-    let sqlMercado = `
-        SELECT
-            top.idAeroporto,
-            NULLIF(TRIM(a.iata), '') AS iata,
-            NULLIF(TRIM(a.icao), '') AS icao,
-            COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
-            top.quantidadeVoos,
-            top.totalPassageiros,
-            top.totalAssentos
-        FROM (
-            SELECT
-                ad.fkAeroporto AS idAeroporto,
-                COUNT(*) AS quantidadeVoos,
-                SUM(v.qtdPassageiros) AS totalPassageiros,
-                SUM(av.numAssentos) AS totalAssentos
-            FROM aeroportoDirecao ad
-            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-            STRAIGHT_JOIN aviao av ON av.idAviao = v.fkAviao
-            WHERE ad.direcao = 'Partida'
-              ${filtro.clausula}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-              AND av.numAssentos > 0
-            GROUP BY ad.fkAeroporto
-            ORDER BY totalPassageiros ASC, quantidadeVoos ASC
-            LIMIT 1
-        ) top
-        JOIN aeroporto a ON a.idAeroporto = top.idAeroporto;
-    `;
+        return database.executar(sqlUnificado, [id, id, id, ...filtro.params], { logResultados: false })
+            .then(function (linhas) {
+                let menorMerc = null;
+                let menorComp = null;
 
-    return Promise.all([
-        database.executar(sqlCompanhia, [id, ...filtro.params]),
-        database.executar(sqlMercado, [...filtro.params])
-    ]).then(function (resultados) {
-        let compRow = resultados[0].length > 0 ? resultados[0][0] : null;
-        let mercRow = resultados[1].length > 0 ? resultados[1][0] : null;
+                for (let i = 0; i < linhas.length; i++) {
+                    let r = linhas[i];
+                    let vMerc = Number(r.voosMercado) || 0;
+                    let pMerc = Number(r.passMercado) || 0;
 
-        return {
-            janela: janelaInfo.codigo,
-            anoReferencia: janelaInfo.rotulo,
-            suaCompanhia: montarAeroportoMenorProcuraItem(compRow),
-            mercado: montarAeroportoMenorProcuraItem(mercRow)
-        };
+                    if (vMerc > 0) {
+                        if (
+                            !menorMerc ||
+                            pMerc < menorMerc.totalPassageiros ||
+                            (pMerc === menorMerc.totalPassageiros && vMerc < menorMerc.quantidadeVoos)
+                        ) {
+                            menorMerc = {
+                                iata: r.iata,
+                                icao: r.icao,
+                                nomeAeroporto: r.nomeAeroporto,
+                                quantidadeVoos: vMerc,
+                                totalPassageiros: pMerc,
+                                totalAssentos: Number(r.assentosMercado) || 0
+                            };
+                        }
+                    }
+
+                    if (id > 0) {
+                        let vComp = Number(r.voosCompanhia) || 0;
+                        let pComp = Number(r.passCompanhia) || 0;
+                        if (vComp > 0) {
+                            if (
+                                !menorComp ||
+                                pComp < menorComp.totalPassageiros ||
+                                (pComp === menorComp.totalPassageiros && vComp < menorComp.quantidadeVoos)
+                            ) {
+                                menorComp = {
+                                    iata: r.iata,
+                                    icao: r.icao,
+                                    nomeAeroporto: r.nomeAeroporto,
+                                    quantidadeVoos: vComp,
+                                    totalPassageiros: pComp,
+                                    totalAssentos: Number(r.assentosCompanhia) || 0
+                                };
+                            }
+                        }
+                    }
+                }
+
+                return {
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
+                    suaCompanhia: montarAeroportoMenorProcuraItem(menorComp),
+                    mercado: montarAeroportoMenorProcuraItem(menorMerc)
+                };
+            });
     });
 }
 
@@ -597,86 +670,85 @@ function obterHubMaiorCirculacao(idCompanhia, janela) {
 
     let janelaInfo = resolverJanela(janela);
     let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `hubMaiorCirculacao:${id}:${janelaInfo.codigo}`;
 
-    let sqlTotalCompanhia = `
-        SELECT COUNT(DISTINCT v.idVoo) AS totalVoos
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo
-        WHERE v.fkCompanhia = ?
-          ${filtro.clausula}
-          AND ${CONDICAO_VOO_PASSAGEIROS};
-    `;
-
-    let sqlHubCompanhia = `
-        SELECT
-            top.idAeroporto,
-            NULLIF(TRIM(a.iata), '') AS iata,
-            NULLIF(TRIM(a.icao), '') AS icao,
-            COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
-            top.voosNoAeroporto
-        FROM (
+    return executarComCacheKpi(chave, function () {
+        // Como PRIMARY KEY de aeroportoDirecao é (fkAeroporto, fkVoo),
+        // cada voo aparece no máximo 1 vez por aeroporto — dispensa COUNT(DISTINCT).
+        let sqlUnificado = `
             SELECT
-                ad.fkAeroporto AS idAeroporto,
-                COUNT(DISTINCT v.idVoo) AS voosNoAeroporto
-            FROM voo v
-            STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo
-            WHERE v.fkCompanhia = ?
-              ${filtro.clausula}
-              AND ${CONDICAO_VOO_PASSAGEIROS}
-            GROUP BY ad.fkAeroporto
-            ORDER BY voosNoAeroporto DESC
-            LIMIT 1
-        ) top
-        JOIN aeroporto a ON a.idAeroporto = top.idAeroporto;
-    `;
+                agrupado.idAeroporto,
+                NULLIF(TRIM(a.iata), '') AS iata,
+                NULLIF(TRIM(a.icao), '') AS icao,
+                COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
+                agrupado.voosMercado,
+                agrupado.partidasMercado,
+                agrupado.voosCompanhia,
+                agrupado.partidasCompanhia
+            FROM (
+                SELECT
+                    ad.fkAeroporto AS idAeroporto,
+                    COUNT(*) AS voosMercado,
+                    SUM(CASE WHEN ad.direcao = 'Partida' THEN 1 ELSE 0 END) AS partidasMercado,
+                    SUM(CASE WHEN v.fkCompanhia = ? THEN 1 ELSE 0 END) AS voosCompanhia,
+                    SUM(CASE WHEN v.fkCompanhia = ? AND ad.direcao = 'Partida' THEN 1 ELSE 0 END) AS partidasCompanhia
+                FROM aeroportoDirecao ad
+                STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+                WHERE ${CONDICAO_VOO_PASSAGEIROS}
+                  ${filtro.clausula}
+                GROUP BY ad.fkAeroporto
+            ) agrupado
+            JOIN aeroporto a ON a.idAeroporto = agrupado.idAeroporto;
+        `;
 
-    let sqlTotalMercado = `
-        SELECT COUNT(DISTINCT ad.fkVoo) AS totalVoos
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        WHERE ${CONDICAO_VOO_PASSAGEIROS}
-          ${filtro.clausula};
-    `;
+        return database.executar(sqlUnificado, [id, id, ...filtro.params], { logResultados: false })
+            .then(function (linhas) {
+                let totalMerc = 0;
+                let totalComp = 0;
+                let hubMercRow = null;
+                let hubCompRow = null;
 
-    let sqlHubMercado = `
-        SELECT
-            top.idAeroporto,
-            NULLIF(TRIM(a.iata), '') AS iata,
-            NULLIF(TRIM(a.icao), '') AS icao,
-            COALESCE(NULLIF(TRIM(a.nomeAeroporto), ''), NULLIF(TRIM(a.municipio), ''), CONCAT('Aeroporto ', a.idAeroporto)) AS nomeAeroporto,
-            top.voosNoAeroporto
-        FROM (
-            SELECT
-                ad.fkAeroporto AS idAeroporto,
-                COUNT(*) AS voosNoAeroporto
-            FROM aeroportoDirecao ad
-            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-            WHERE ${CONDICAO_VOO_PASSAGEIROS}
-              ${filtro.clausula}
-            GROUP BY ad.fkAeroporto
-            ORDER BY voosNoAeroporto DESC
-            LIMIT 1
-        ) top
-        JOIN aeroporto a ON a.idAeroporto = top.idAeroporto;
-    `;
+                for (let i = 0; i < linhas.length; i++) {
+                    let r = linhas[i];
+                    let vMerc = Number(r.voosMercado) || 0;
+                    let vComp = Number(r.voosCompanhia) || 0;
 
-    return Promise.all([
-        database.executar(sqlTotalCompanhia, [id, ...filtro.params]),
-        database.executar(sqlHubCompanhia, [id, ...filtro.params]),
-        database.executar(sqlTotalMercado, [...filtro.params]),
-        database.executar(sqlHubMercado, [...filtro.params])
-    ]).then(function (resultados) {
-        let totalComp = resultados[0].length > 0 ? Number(resultados[0][0].totalVoos) || 0 : 0;
-        let hubCompRow = resultados[1].length > 0 ? resultados[1][0] : null;
-        let totalMerc = resultados[2].length > 0 ? Number(resultados[2][0].totalVoos) || 0 : 0;
-        let hubMercRow = resultados[3].length > 0 ? resultados[3][0] : null;
+                    totalMerc += Number(r.partidasMercado) || 0;
+                    totalComp += Number(r.partidasCompanhia) || 0;
 
-        return {
-            janela: janelaInfo.codigo,
-            anoReferencia: janelaInfo.rotulo,
-            suaCompanhia: montarHubCirculacaoItem(hubCompRow, totalComp),
-            mercado: montarHubCirculacaoItem(hubMercRow, totalMerc)
-        };
+                    if (vMerc > 0 && (!hubMercRow || vMerc > hubMercRow.voosNoAeroporto)) {
+                        hubMercRow = {
+                            iata: r.iata,
+                            icao: r.icao,
+                            nomeAeroporto: r.nomeAeroporto,
+                            voosNoAeroporto: vMerc
+                        };
+                    }
+
+                    if (id > 0 && vComp > 0 && (!hubCompRow || vComp > hubCompRow.voosNoAeroporto)) {
+                        hubCompRow = {
+                            iata: r.iata,
+                            icao: r.icao,
+                            nomeAeroporto: r.nomeAeroporto,
+                            voosNoAeroporto: vComp
+                        };
+                    }
+                }
+
+                if (hubMercRow && totalMerc < hubMercRow.voosNoAeroporto) {
+                    totalMerc = hubMercRow.voosNoAeroporto;
+                }
+                if (hubCompRow && totalComp < hubCompRow.voosNoAeroporto) {
+                    totalComp = hubCompRow.voosNoAeroporto;
+                }
+
+                return {
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
+                    suaCompanhia: montarHubCirculacaoItem(hubCompRow, totalComp),
+                    mercado: montarHubCirculacaoItem(hubMercRow, totalMerc)
+                };
+            });
     });
 }
 
@@ -725,54 +797,78 @@ function obterMesMaiorProcuraRotas(idCompanhia, janela) {
 
     let janelaInfo = resolverJanela(janela);
     let filtro = montarFiltroData("ad.dia", janelaInfo);
+    let chave = `mesMaiorProcuraRotas:${id}:${janelaInfo.codigo}`;
 
-    let sqlMesesCompanhia = `
-        SELECT
-            MONTH(ad.dia) AS mes,
-            COUNT(DISTINCT v.idVoo) AS quantidadeVoos,
-            SUM(v.qtdPassageiros) AS totalPassageiros
-        FROM voo v
-        STRAIGHT_JOIN aeroportoDirecao ad ON ad.fkVoo = v.idVoo AND ad.direcao = 'Partida'
-        WHERE v.fkCompanhia = ?
-          ${filtro.clausula}
-          AND ad.dia IS NOT NULL
-          AND ${CONDICAO_VOO_PASSAGEIROS}
-        GROUP BY MONTH(ad.dia)
-        ORDER BY totalPassageiros DESC, quantidadeVoos DESC;
-    `;
+    return executarComCacheKpi(chave, function () {
+        let sqlUnificado = `
+            SELECT
+                MONTH(ad.dia) AS mes,
+                COUNT(*) AS voosMercado,
+                SUM(v.qtdPassageiros) AS passMercado,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN 1 ELSE 0 END) AS voosCompanhia,
+                SUM(CASE WHEN v.fkCompanhia = ? THEN v.qtdPassageiros ELSE 0 END) AS passCompanhia
+            FROM aeroportoDirecao ad
+            STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
+            WHERE ad.direcao = 'Partida'
+              ${filtro.clausula}
+              AND ad.dia IS NOT NULL
+              AND ${CONDICAO_VOO_PASSAGEIROS}
+            GROUP BY MONTH(ad.dia);
+        `;
 
-    let sqlMesesMercado = `
-        SELECT
-            MONTH(ad.dia) AS mes,
-            COUNT(*) AS quantidadeVoos,
-            SUM(v.qtdPassageiros) AS totalPassageiros
-        FROM aeroportoDirecao ad
-        STRAIGHT_JOIN voo v ON v.idVoo = ad.fkVoo
-        WHERE ad.direcao = 'Partida'
-          ${filtro.clausula}
-          AND ad.dia IS NOT NULL
-          AND ${CONDICAO_VOO_PASSAGEIROS}
-        GROUP BY MONTH(ad.dia)
-        ORDER BY totalPassageiros DESC, quantidadeVoos DESC;
-    `;
+        return database.executar(sqlUnificado, [id, id, ...filtro.params], { logResultados: false })
+            .then(function (linhas) {
+                let mesesMerc = [];
+                let mesesComp = [];
 
-    return Promise.all([
-        database.executar(sqlMesesCompanhia, [id, ...filtro.params]),
-        database.executar(sqlMesesMercado, [...filtro.params])
-    ]).then(function (resultados) {
-        let compItem = montarMesProcuraRotasItem(resultados[0], nomesMeses);
-        let mercItem = montarMesProcuraRotasItem(resultados[1], nomesMeses);
+                for (let i = 0; i < linhas.length; i++) {
+                    let r = linhas[i];
+                    let mesNum = Number(r.mes);
+                    let vMerc = Number(r.voosMercado) || 0;
+                    let pMerc = Number(r.passMercado) || 0;
 
-        return {
-            janela: janelaInfo.codigo,
-            anoReferencia: janelaInfo.rotulo,
-            mesNome: compItem.mesNome || "Sem dados",
-            mesNumero: compItem.mesNumero,
-            shareGeral: compItem.percentual || 0,
-            vsAnoAnterior: null,
-            suaCompanhia: compItem,
-            mercado: mercItem
-        };
+                    if (vMerc > 0) {
+                        mesesMerc.push({
+                            mes: mesNum,
+                            quantidadeVoos: vMerc,
+                            totalPassageiros: pMerc
+                        });
+                    }
+
+                    if (id > 0) {
+                        let vComp = Number(r.voosCompanhia) || 0;
+                        let pComp = Number(r.passCompanhia) || 0;
+                        if (vComp > 0) {
+                            mesesComp.push({
+                                mes: mesNum,
+                                quantidadeVoos: vComp,
+                                totalPassageiros: pComp
+                            });
+                        }
+                    }
+                }
+
+                mesesMerc.sort(function (a, b) {
+                    return b.totalPassageiros - a.totalPassageiros || b.quantidadeVoos - a.quantidadeVoos;
+                });
+                mesesComp.sort(function (a, b) {
+                    return b.totalPassageiros - a.totalPassageiros || b.quantidadeVoos - a.quantidadeVoos;
+                });
+
+                let compItem = montarMesProcuraRotasItem(mesesComp, nomesMeses);
+                let mercItem = montarMesProcuraRotasItem(mesesMerc, nomesMeses);
+
+                return {
+                    janela: janelaInfo.codigo,
+                    anoReferencia: janelaInfo.rotulo,
+                    mesNome: compItem.mesNome || "Sem dados",
+                    mesNumero: compItem.mesNumero,
+                    shareGeral: compItem.percentual || 0,
+                    vsAnoAnterior: null,
+                    suaCompanhia: compItem,
+                    mercado: mercItem
+                };
+            });
     });
 }
 

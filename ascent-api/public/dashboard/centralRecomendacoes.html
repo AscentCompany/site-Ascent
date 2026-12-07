@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="https://cdn-uicons.flaticon.com/2.6.0/uicons-regular-rounded/css/uicons-regular-rounded.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
   <link rel="stylesheet" href="../css/dashboardOperacoes.css">
+  <link rel="stylesheet" href="../css/alertas.css">
   <link rel="stylesheet" href="../css/centralRecomendacoes.css">
   <script src="../js/sidebarNav.js" defer></script>
 </head>
@@ -64,8 +65,15 @@
           <a href="javascript:history.back()" class="btn-voltar">
             ← Voltar ao painel
           </a>
-          <h1 class="central-titulo">CENTRAL DE RECOMENDAÇÕES</h1>
-          <p class="central-subtitulo">Insights e ações para otimizar suas operações</p>
+          <div class="recomendacoes-topo-linha">
+            <div>
+              <h1 class="central-titulo">CENTRAL DE RECOMENDAÇÕES</h1>
+              <p class="central-subtitulo" id="central-subtitulo">Insights e ações para otimizar suas operações</p>
+            </div>
+            <button class="btn-filtrar" type="button" id="btn-filtrar">
+              Filtrar <i class="fi fi-rr-settings-sliders"></i>
+            </button>
+          </div>
         </header>
         <!-- BLOCO DE CONTEÚDO PRINCIPAL -->
         <div class="recomendacoes-bloco-central">
@@ -85,94 +93,10 @@
             <span style="text-align: right;">PRIORIDADE</span>
           </div>
 
-          <div id="lista-recomendacoes">
-            <!-- Item 1 -->
-            <article class="linha-recomendacao" data-prioridade="alta">
-              <div class="col-rec">
-                <span class="rec-titulo">Reforçar GRU - GIG em junho</span>
-                <span class="rec-desc">Planejar assentos adicionais para acompanhar a demanda de junho.</span>
-              </div>
-              <div class="col-motivo">
-                demanda 14% acima da média
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-alta">Alta</span>
-              </div>
-            </article>
-
-            <!-- Item 2 -->
-            <article class="linha-recomendacao" data-prioridade="media">
-              <div class="col-rec">
-                <span class="rec-titulo">Revisar frequência para VIX (Vitória)</span>
-                <span class="rec-desc">Reavaliar horários antes de ajustar a oferta nessa cidade.</span>
-              </div>
-              <div class="col-motivo">
-                queda de 15% na procura
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-media">Média</span>
-              </div>
-            </article>
-
-            <!-- Item 3 -->
-            <article class="linha-recomendacao" data-prioridade="baixa">
-              <div class="col-rec">
-                <span class="rec-titulo">Ampliar voos turísticos em julho</span>
-                <span class="rec-desc">Monitorar reservas para identificar oportunidades de reforço.</span>
-              </div>
-              <div class="col-motivo">
-                pico de procura
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-baixa">Baixa</span>
-              </div>
-            </article>
-
-            <!-- Item 4 -->
-            <article class="linha-recomendacao" data-prioridade="media">
-              <div class="col-rec">
-                <span class="rec-titulo">Reduzir frequência em VIX - CGB</span>
-                <span class="rec-desc">Revisar a oferta da rota nos horários de menor procura.</span>
-              </div>
-              <div class="col-motivo">
-                ocupação de 74%
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-media">Média</span>
-              </div>
-            </article>
-
-            <!-- Item 5 -->
-            <article class="linha-recomendacao" data-prioridade="alta">
-              <div class="col-rec">
-                <span class="rec-titulo">Aumentar capacidade em CGH - REC</span>
-                <span class="rec-desc">Considerar aeronaves maiores nos voos de maior demanda.</span>
-              </div>
-              <div class="col-motivo">
-                ocupação de 96,7%
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-alta">Alta</span>
-              </div>
-            </article>
-
-            <!-- Item 6 -->
-            <article class="linha-recomendacao" data-prioridade="baixa">
-              <div class="col-rec">
-                <span class="rec-titulo">Antecipar reforço de voos para dezembro</span>
-                <span class="rec-desc">Preparar capacidade extra antes da alta de fim de ano.</span>
-              </div>
-              <div class="col-motivo">
-                maior ocupação do ano
-              </div>
-              <div class="col-prioridade">
-                <span class="rec-tag tag-baixa">Baixa</span>
-              </div>
-            </article>
-          </div>
+          <div id="lista-recomendacoes"></div>
 
           <div class="rec-vazio" id="rec-vazio">
-            Nenhuma recomendação encontrada para esta prioridade.
+            Carregando recomendações...
           </div>
         </section>
         </div>
@@ -182,6 +106,8 @@
 
   </div>
 
+  <script src="../js/filtroDashboard.js"></script>
+  <script src="../js/recomendacoes.js"></script>
   <script>
     document.getElementById("nome-usuario").textContent = sessionStorage.NOME_USUARIO || "Usuário";
 
@@ -189,31 +115,7 @@
       document.body.classList.add("menu-fechado");
     }
 
-    // Filtros de prioridade
-    const botoesFiltro = document.querySelectorAll(".filtro-btn");
-    const linhas = document.querySelectorAll(".linha-recomendacao");
-    const vazioMsg = document.getElementById("rec-vazio");
-
-    botoesFiltro.forEach(btn => {
-      btn.addEventListener("click", () => {
-        botoesFiltro.forEach(b => b.classList.remove("ativo"));
-        btn.classList.add("ativo");
-
-        const prioridadeEscolhida = btn.dataset.prioridade;
-        let visiveis = 0;
-
-        linhas.forEach(linha => {
-          if (prioridadeEscolhida === "todas" || linha.dataset.prioridade === prioridadeEscolhida) {
-            linha.classList.remove("oculta");
-            visiveis++;
-          } else {
-            linha.classList.add("oculta");
-          }
-        });
-
-        vazioMsg.style.display = visiveis === 0 ? "block" : "none";
-      });
-    });
+    RecomendacoesAscent.inicializarCentral();
   </script>
 </body>
 </html>

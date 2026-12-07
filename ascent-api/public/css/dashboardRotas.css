@@ -585,6 +585,19 @@ body.menu-fechado .btn-menu {
   gap: 12px;
 }
 
+.recomendacao-estado {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  padding: 6px 2px;
+}
+
+.rec-titulo[title]:not([title=""]),
+.rec-sub[title]:not([title=""]) {
+  cursor: help;
+}
+
 .recomendacao-item {
   display: flex;
   align-items: center;

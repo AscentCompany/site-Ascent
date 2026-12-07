@@ -151,50 +151,13 @@
       <div class="card card-recomendacoes">
         <div class="recomendacoes-header">
           <div class="recomendacoes-titulo">
-            <span>Painel de Recomendações</span>
+            <span id="titulo-painel-recomendacoes">Painel de Recomendações</span>
           </div>
           <a href="./centralRecomendacoes.html" class="recomendacoes-link">Ver todas</a>
         </div>
 
         <div class="recomendacoes-grid" id="lista-recomendacoes">
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Reduzir frequência em VIX - CGB</span>
-                <span class="rec-sub">ocupação de 74%</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-media">Média</span>
-          </div>
-
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Aumentar capacidade em CGH - REC</span>
-                <span class="rec-sub">ocupação de 96,7%</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-alta">Alta</span>
-          </div>
-
-          <div class="recomendacao-item">
-            <div class="rec-info">
-              <div class="rec-icon">
-                <i class="fa-regular fa-clock"></i>
-              </div>
-              <div class="rec-textos">
-                <span class="rec-titulo">Antecipar reforço de voos para dezembro</span>
-                <span class="rec-sub">maior ocupação do ano</span>
-              </div>
-            </div>
-            <span class="rec-tag tag-baixa">Baixa</span>
-          </div>
+          <div class="recomendacao-estado">Carregando recomendações...</div>
         </div>
       </div>
     </section>
@@ -270,6 +233,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="/js/alertas.js"></script>
 <script src="/js/filtroDashboard.js"></script>
+<script src="/js/recomendacoes.js"></script>
 <script src="/js/graficosOperacoes.js"></script>
 <script>
 
@@ -603,10 +567,12 @@
   }
 
   carregarKpisOperacoes();
+  RecomendacoesAscent.carregarPainel('operacoes');
 
   if (window.FiltroDashboard) {
     FiltroDashboard.inicializar(function () {
       carregarKpisOperacoes();
+      RecomendacoesAscent.carregarPainel('operacoes');
       carregarInformativoRotas();
       carregarGraficosOperacoes();
     });
@@ -626,7 +592,7 @@
     }
 
     document.addEventListener('click', function (evento) {
-      let alvo = evento.target.closest('.kpi-coluna-nome[title], .kpi-rodape-coluna[title], .linha-rota > span:first-child[title]');
+      let alvo = evento.target.closest('.kpi-coluna-nome[title], .kpi-rodape-coluna[title], .linha-rota > span:first-child[title], .rec-titulo[title], .rec-sub[title]');
       if (!alvo || !alvo.getAttribute('title')) {
         fecharBalao();
         return;

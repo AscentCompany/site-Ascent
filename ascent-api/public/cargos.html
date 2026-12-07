@@ -287,6 +287,7 @@
             })
         }).then(res => {
             if(res.ok) {
+                if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                 alert("Cargo cadastrado com sucesso!");
                 fecharModal();
                 listarCargos();
@@ -301,6 +302,7 @@
                 method: "DELETE"
             }).then(res => {
                 if(res.ok) {
+                    if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                     alert("Cargo excluído com sucesso!");
                     listarCargos();
                 } else {
@@ -332,6 +334,7 @@
                 })
             }).then(res => {
                 if (res.ok) {
+                    if (typeof limparCacheFuncionalidadesCargo === "function") limparCacheFuncionalidadesCargo();
                     alert("Permissões atualizadas com sucesso!");
                     listarCargos();
                 } else {
