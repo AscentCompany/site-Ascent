@@ -82,9 +82,23 @@ function editarUsuario(idUsuario, email, fkCargo) {
     return database.executar(instrucaoSql);
 }
 
-function deletarUsuario(idUsuario) {
-    var instrucaoSql = `DELETE FROM usuario WHERE idUsuario = ${idUsuario};`;
-    return database.executar(instrucaoSql);
+function deletarUsuario(idUsuario, fkUsuarioAcao) {
+    var id = Number(idUsuario);
+    var idAdmin = Number(fkUsuarioAcao);
+
+    return database.executar(`UPDATE logsServico SET fkUsuario = NULL WHERE fkUsuario = ${id};`)
+        .then(function () {
+            if (idAdmin > 0 && idAdmin !== id) {
+                return database.executar(`UPDATE regraAlerta SET fkUsuarioCriador = ${idAdmin} WHERE fkUsuarioCriador = ${id};`);
+            }
+            return database.executar(`DELETE FROM alerta WHERE fkRegraAlerta IN (SELECT idRegraAlerta FROM regraAlerta WHERE fkUsuarioCriador = ${id});`)
+                .then(function () {
+                    return database.executar(`DELETE FROM regraAlerta WHERE fkUsuarioCriador = ${id};`);
+                });
+        })
+        .then(function () {
+            return database.executar(`DELETE FROM usuario WHERE idUsuario = ${id};`);
+        });
 }
 
 module.exports = {

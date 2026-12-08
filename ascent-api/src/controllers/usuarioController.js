@@ -292,9 +292,9 @@ function editarUsuario(req, res) {
 
 function deletarUsuario(req, res) {
     var idUsuario = req.params.idUsuario;
-    var fkUsuarioAcao = req.query.fkUsuarioAcao || req.body.fkUsuarioAcao;
+    var fkUsuarioAcao = req.query.fkUsuarioAcao || (req.body && req.body.fkUsuarioAcao) || null;
 
-    usuarioModel.deletarUsuario(idUsuario)
+    usuarioModel.deletarUsuario(idUsuario, fkUsuarioAcao)
         .then(resultado => {
             logModel.registrarLog("GESTÃO DE USUÁRIO", "EXCLUSAO", `Excluiu o funcionário ID ${idUsuario}`, "usuarios.html", fkUsuarioAcao);
             res.json(resultado);
